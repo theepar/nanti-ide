@@ -4,7 +4,6 @@
 
 ```
 nanti-ide/
-├── .github/workflows/       # Automated CI (cargo test, clippy, fmt, release)
 ├── assets/                  # Branding, icon sets, logos
 ├── crates/                  # Modular Rust workspace crates
 │   ├── app/                 # Headless daemon / CLI runner & extension host test harness
