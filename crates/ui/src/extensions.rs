@@ -291,6 +291,24 @@ pub fn extensions_dir(config_dir: &Path) -> PathBuf {
     config_dir.join("extensions")
 }
 
+// A webview gated on a context key the extension sets itself (Gemini's Outline) never resolves here, so prefer views with no `when` or only `config.*` terms.
+fn main_webview(manifest: &serde_json::Value) -> Option<String> {
+    let views = manifest.pointer("/contributes/views")?.as_object()?;
+    let gated_on_runtime_state = |v: &serde_json::Value| {
+        v.get("when")
+            .and_then(|w| w.as_str())
+            .is_some_and(|w| w.split("&&").any(|t| !t.trim().starts_with("config.")))
+    };
+    views
+        .values()
+        .filter_map(|l| l.as_array())
+        .flatten()
+        .filter(|v| v.get("type").and_then(|t| t.as_str()) == Some("webview"))
+        .filter(|v| v.get("id").and_then(|i| i.as_str()).is_some())
+        .min_by_key(|v| gated_on_runtime_state(v))
+        .and_then(|v| v.get("id")?.as_str().map(str::to_owned))
+}
+
 fn read_manifest(dir: &Path) -> Option<Extension> {
     let text = std::fs::read_to_string(dir.join("package.json")).ok()?;
     let j: serde_json::Value = serde_json::from_str(&text).ok()?;
@@ -321,19 +339,7 @@ fn read_manifest(dir: &Path) -> Option<Extension> {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_owned();
-    let mut view_type = None;
-    if let Some(views) = j.pointer("/contributes/views").and_then(|v| v.as_object()) {
-        'outer: for list in views.values().filter_map(|l| l.as_array()) {
-            for v in list {
-                if v.get("type").and_then(|t| t.as_str()) == Some("webview")
-                    && let Some(id) = v.get("id").and_then(|i| i.as_str())
-                {
-                    view_type = Some(id.to_owned());
-                    break 'outer;
-                }
-            }
-        }
-    }
+    let view_type = main_webview(&j);
     let commands = j
         .pointer("/contributes/commands")
         .and_then(|c| c.as_array())
@@ -1356,6 +1362,21 @@ mod tests {
     fn write_manifest(dir: &Path, json: &str) {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("package.json"), json).unwrap();
+    }
+
+    #[test]
+    fn panel_view_skips_webviews_gated_on_runtime_context() {
+        let m = serde_json::json!({ "contributes": { "views": {
+            "outline": [{ "id": "outline", "type": "webview",
+                "when": "config.x.enable && x.overrides.enableOutlines" }],
+            "chat": [{ "id": "chat", "type": "webview", "when": "config.x.enable" }],
+        }}});
+        assert_eq!(main_webview(&m).as_deref(), Some("chat"));
+        let only_gated = serde_json::json!({ "contributes": { "views": {
+            "a": [{ "id": "first", "type": "webview", "when": "k.one" },
+                  { "id": "second", "type": "webview", "when": "k.two" }],
+        }}});
+        assert_eq!(main_webview(&only_gated).as_deref(), Some("first"));
     }
 
     fn make_vsix(work: &Path, name: &str, manifest: &str) -> PathBuf {
