@@ -138,3 +138,17 @@ test("language providers are accepted and remembered, decorations and progress r
   diag.delete(uri);
   assert.equal(diag.has(uri), false);
 });
+
+test("quick pick and input box objects exist, tabGroups.close closes nothing", async () => {
+  const api = createVscode({ notify() {} });
+  const pick = api.vscode.window.createQuickPick();
+  let hidden = 0;
+  pick.onDidHide(() => hidden++);
+  pick.show();
+  pick.hide();
+  assert.equal(hidden, 1);
+  assert.deepEqual(pick.items, []);
+  pick.dispose();
+  assert.equal(api.vscode.window.createInputBox().password, false);
+  assert.equal(await api.vscode.window.tabGroups.close({}), false);
+});

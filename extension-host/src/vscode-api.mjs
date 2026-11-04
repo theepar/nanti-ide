@@ -324,6 +324,23 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
 
   const state = { documents: new Map(), visibleEditors: [], activeEditor: undefined };
 
+  const makeQuickInput = (events, props) => {
+    const own = {};
+    for (const name of events) own[name] = new EventEmitter();
+    const input = {
+      title: undefined, step: undefined, totalSteps: undefined, enabled: true, busy: false, ignoreFocusOut: false, buttons: [],
+      ...props,
+      show() {},
+      hide() {
+        own.onDidHide?.fire();
+      },
+      dispose() {
+        for (const e of Object.values(own)) e.dispose();
+      },
+    };
+    for (const name of events) input[name] = own[name].event;
+    return input;
+  };
   let decorationSeq = 0;
   let termSeq = 0;
   const terminals = [];
@@ -407,6 +424,8 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     activeTabGroup: tabGroup,
     onDidChangeTabs: emitter("tabGroups.onDidChangeTabs").event,
     onDidChangeTabGroups: emitter("tabGroups.onDidChangeTabGroups").event,
+    // The host reports no tabs, so there is never one it could close.
+    close: async () => false,
   });
 
   const register = (map, kind) => (scheme, provider) => {
@@ -733,6 +752,11 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
         source.dispose();
       }
     },
+    // Created and kept, but nothing is shown and no one can accept, so only the events the extension fires itself happen.
+    createQuickPick: () => makeQuickInput(["onDidChangeValue", "onDidAccept", "onDidChangeActive", "onDidChangeSelection", "onDidHide", "onDidTriggerButton", "onDidTriggerItemButton"], {
+      items: [], activeItems: [], selectedItems: [], value: "", placeholder: undefined, canSelectMany: false, matchOnDescription: false, matchOnDetail: false,
+    }),
+    createInputBox: () => makeQuickInput(["onDidChangeValue", "onDidAccept", "onDidHide", "onDidTriggerButton"], { value: "", placeholder: undefined, password: false, validationMessage: undefined }),
     state: { focused: true, active: true },
     onDidChangeWindowState: emitter("window.onDidChangeWindowState").event,
     onDidChangeTextEditorVisibleRanges: emitter("window.onDidChangeTextEditorVisibleRanges").event,
