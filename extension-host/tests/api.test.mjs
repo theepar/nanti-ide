@@ -100,3 +100,41 @@ test("workspace: getWorkspaceFolder, asRelativePath, findFiles and fs helpers", 
   assert.equal(fs.existsSync(path.join(dir, "made")), false);
   fs.rmSync(dir, { recursive: true });
 });
+
+test("appRoot carries a node-pty stand-in that runs a command and reports output and exit", async () => {
+  const api = createVscode({ notify() {} });
+  const { createRequire } = await import("node:module");
+  const pty = createRequire(import.meta.url)(path.join(api.vscode.env.appRoot, "node_modules.asar", "node-pty"));
+  const term = pty.spawn(process.execPath, ["-e", "process.stdin.once('data',d=>{console.log('got '+d);process.exit(0)})"], {});
+  let out = "";
+  term.onData((t) => (out += t));
+  const exit = new Promise((resolve) => term.onExit(resolve));
+  term.write("hello\n");
+  const done = await exit;
+  assert.equal(done.exitCode, 0);
+  assert.match(out, /got hello/);
+});
+
+test("language providers are accepted and remembered, decorations and progress run, l10n formats", async () => {
+  const api = createVscode({ notify() {} });
+  const { languages, window, l10n, Disposable, CodeActionKind, CompletionItem, CompletionItemKind } = api.vscode;
+  const d = languages.registerHoverProvider({ language: "go" }, { provideHover() {} });
+  assert.equal(api.providers.language.length, 1);
+  d.dispose();
+  assert.equal(api.providers.language.length, 0);
+  let hits = 0;
+  Disposable.from({ dispose: () => hits++ }, { dispose: () => hits++ }).dispose();
+  assert.equal(hits, 2);
+  assert.equal(window.createTextEditorDecorationType({ color: "red" }).options.color, "red");
+  assert.equal(await window.withProgress({ location: 15 }, async (p, token) => (p.report({}), token.isCancellationRequested)), false);
+  assert.equal(l10n.t("{0} of {1}", 1, 2), "1 of 2");
+  assert.equal(CodeActionKind.RefactorExtract.value, "refactor.extract");
+  assert.ok(CodeActionKind.Refactor.contains(CodeActionKind.RefactorExtract));
+  assert.equal(new CompletionItem("x", CompletionItemKind.Snippet).kind, 14);
+  const diag = languages.createDiagnosticCollection("t");
+  const uri = api.vscode.Uri.file("C:/a.ts");
+  diag.set(uri, [1]);
+  assert.deepEqual(diag.get(uri), [1]);
+  diag.delete(uri);
+  assert.equal(diag.has(uri), false);
+});

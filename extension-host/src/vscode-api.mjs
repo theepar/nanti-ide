@@ -98,6 +98,11 @@ function unsupported(name) {
 }
 
 class Disposable {
+  static from(...disposables) {
+    return new Disposable(() => {
+      for (const d of disposables) d?.dispose?.();
+    });
+  }
   constructor(fn) {
     this.fn = fn;
   }
@@ -247,6 +252,14 @@ const UNSUPPORTED_TOP_LEVEL = [
   "UIKind", "ViewColumn", "WorkspaceEdit",
 ];
 
+const LANGUAGE_PROVIDER_KINDS = [
+  "CallHierarchy", "CodeActions", "CodeLens", "Color", "CompletionItem", "Declaration", "Definition", "DocumentDropEdit",
+  "DocumentFormattingEdit", "DocumentHighlight", "DocumentLink", "DocumentPasteEdit", "DocumentRangeFormattingEdit",
+  "DocumentRangeSemanticTokens", "DocumentSemanticTokens", "DocumentSymbol", "EvaluatableExpression", "FoldingRange",
+  "Hover", "Implementation", "InlayHints", "InlineCompletionItem", "InlineValues", "LinkedEditingRange", "OnTypeFormattingEdit",
+  "Reference", "Rename", "SelectionRange", "SignatureHelp", "TypeDefinition", "TypeHierarchy", "WorkspaceSymbol",
+];
+
 const LANGUAGE_BY_EXT = {
   ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "javascriptreact",
   ".ts": "typescript", ".tsx": "typescriptreact", ".json": "json", ".md": "markdown",
@@ -307,10 +320,11 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
   }
   const emitters = {};
   const emitter = (name) => (emitters[name] ??= new EventEmitter());
-  const providers = { fileSystem: new Map(), textDocumentContent: new Map() };
+  const providers = { fileSystem: new Map(), textDocumentContent: new Map(), language: [] };
 
   const state = { documents: new Map(), visibleEditors: [], activeEditor: undefined };
 
+  let decorationSeq = 0;
   let termSeq = 0;
   const terminals = [];
   let activeTerminal = undefined;
@@ -407,6 +421,15 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
       commandTable.set(id, handler);
       return new Disposable(() => commandTable.delete(id));
     },
+    registerTextEditorCommand(id, handler, thisArg) {
+      if (commandTable.has(id)) throw new Error(`command '${id}' already exists`);
+      commandTable.set(id, (...args) => {
+        const editor = state.activeEditor;
+        if (!editor) return undefined;
+        return handler.call(thisArg, editor, { replace() {}, insert() {}, delete() {}, setEndOfLine() {} }, ...args);
+      });
+      return new Disposable(() => commandTable.delete(id));
+    },
     async executeCommand(id, ...args) {
       const h = commandTable.get(id);
       if (!h) throw new Error(`command '${id}' not found`);
@@ -488,6 +511,10 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     onDidCloseTextDocument: emitter("onDidCloseTextDocument").event,
     onDidSaveTextDocument: emitter("onDidSaveTextDocument").event,
     onWillSaveTextDocument: emitter("onWillSaveTextDocument").event,
+    onDidGrantWorkspaceTrust: emitter("onDidGrantWorkspaceTrust").event,
+    onDidCreateFiles: emitter("onDidCreateFiles").event,
+    onDidDeleteFiles: emitter("onDidDeleteFiles").event,
+    onDidRenameFiles: emitter("onDidRenameFiles").event,
     createFileSystemWatcher(glob, ignoreCreate = false, ignoreChange = false, ignoreDelete = false) {
       const pattern = typeof glob === "string" ? glob : glob.pattern;
       const roots = typeof glob === "string" ? workspaceFolders : [glob.base];
@@ -693,6 +720,22 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
       notify("window.showInformationMessage", { message: String(message) });
       return Promise.resolve(undefined);
     },
+    // Decorations are accepted and kept, but nothing is drawn in the editor yet.
+    createTextEditorDecorationType(options) {
+      const key = `decoration-${++decorationSeq}`;
+      return { key, options, dispose() {} };
+    },
+    async withProgress(options, task) {
+      const source = new (makeCancellation(EventEmitter))();
+      try {
+        return await task({ report() {} }, source.token);
+      } finally {
+        source.dispose();
+      }
+    },
+    state: { focused: true, active: true },
+    onDidChangeWindowState: emitter("window.onDidChangeWindowState").event,
+    onDidChangeTextEditorVisibleRanges: emitter("window.onDidChangeTextEditorVisibleRanges").event,
     showErrorMessage(message) {
       notify("window.showErrorMessage", { message: String(message) });
       return Promise.resolve(undefined);
@@ -764,7 +807,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
   const env = strict("vscode.env", {
     openExternal,
     appName: "Nanti",
-    appRoot: process.cwd(),
+    appRoot: path.join(path.dirname(fileURLToPath(import.meta.url)), "app-root"),
     language: "en",
     uriScheme: "nanti",
     uiKind: 1,
@@ -774,6 +817,17 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     sessionId: crypto.randomUUID(),
     isTelemetryEnabled: false,
     isNewAppInstall: false,
+    createTelemetryLogger() {
+      const changed = new EventEmitter();
+      return {
+        isUsageEnabled: false,
+        isErrorsEnabled: false,
+        onDidChangeEnableStates: changed.event,
+        logUsage() {},
+        logError() {},
+        dispose() {},
+      };
+    },
     onDidChangeTelemetryEnabled: new EventEmitter().event,
   });
 
@@ -798,8 +852,50 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     onDidChange: emitter("extensions.onDidChange").event,
   });
 
+  // Language features are registered and remembered, but the IDE does not ask these providers for anything yet.
+  const languages = {
+    getLanguages: async () => [...new Set(Object.values(LANGUAGE_BY_EXT))],
+    onDidChangeDiagnostics: emitter("languages.onDidChangeDiagnostics").event,
+    getDiagnostics: () => [],
+    setLanguageConfiguration: () => new Disposable(),
+    createDiagnosticCollection(name) {
+      const store = new Map();
+      return {
+        name,
+        set(target, diagnostics) {
+          if (Array.isArray(target)) for (const [uri, list] of target) store.set(uri.toString(), list ?? []);
+          else store.set(target.toString(), diagnostics ?? []);
+        },
+        get: (uri) => store.get(uri.toString()),
+        has: (uri) => store.has(uri.toString()),
+        delete: (uri) => store.delete(uri.toString()),
+        clear: () => store.clear(),
+        forEach() {},
+        dispose: () => store.clear(),
+      };
+    },
+  };
+  for (const kind of LANGUAGE_PROVIDER_KINDS) {
+    languages[`register${kind}Provider`] = (selector, provider) => {
+      const entry = { kind, selector, provider };
+      providers.language.push(entry);
+      return new Disposable(() => providers.language.splice(providers.language.indexOf(entry) >>> 0, 1));
+    };
+  }
+  const l10n = {
+    t(message, ...rest) {
+      const text = typeof message === "string" ? message : message.message;
+      const args = typeof message === "string" ? (rest.length === 1 && typeof rest[0] === "object" ? rest[0] : rest) : message.args ?? [];
+      return text.replace(/\{([^{}]+)\}/g, (whole, key) => (args[key] === undefined ? whole : String(args[key])));
+    },
+    bundle: undefined,
+    uri: undefined,
+  };
+
   const impl = {
     Disposable,
+    languages,
+    l10n,
     extensions,
     Uri,
     EventEmitter,

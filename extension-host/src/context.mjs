@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { Uri, EXTENSION_MODE, unsupportedValue } from "./vscode-api.mjs";
 
@@ -100,7 +101,71 @@ export function createContext(ext, { storageRoot, workspaceFolders, mode = EXTEN
   };
   Object.defineProperty(context, "secrets", {
     enumerable: true,
-    get: () => unsupportedValue("vscode.ExtensionContext.secrets"),
+    get: () =>
+      process.platform === "win32"
+        ? (secretStore ??= new SecretStorage(path.join(globalDir, "secrets.dpapi.json")))
+        : unsupportedValue("vscode.ExtensionContext.secrets"),
   });
+  let secretStore;
   return context;
+}
+
+const POWERSHELL = ["-NoProfile", "-NonInteractive", "-Command"];
+const PROTECT = "Add-Type -AssemblyName System.Security; $t=[Console]::In.ReadToEnd(); [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($t),$null,'CurrentUser'))";
+const UNPROTECT = "Add-Type -AssemblyName System.Security; $t=[Console]::In.ReadToEnd().Trim(); [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($t),$null,'CurrentUser'))";
+
+function dpapi(script, input) {
+  const run = spawnSync("powershell.exe", [...POWERSHELL, script], { input, encoding: "utf8", windowsHide: true });
+  if (run.status !== 0) throw new Error(`could not use the Windows credential protection: ${(run.stderr || "").trim().slice(0, 200)}`);
+  return script === UNPROTECT ? run.stdout.replace(/\r?\n$/, "") : run.stdout.trim();
+}
+
+/** Secrets are encrypted for the current Windows user (DPAPI) before they touch the disk; the secret goes over stdin, never the command line. */
+export class SecretStorage {
+  #file;
+  #cipher;
+  #plain = new Map();
+  #listeners = [];
+  constructor(file) {
+    this.#file = file;
+    try {
+      this.#cipher = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      this.#cipher = {};
+    }
+    this.onDidChange = (listener) => {
+      this.#listeners.push(listener);
+      return { dispose: () => this.#listeners.splice(this.#listeners.indexOf(listener) >>> 0, 1) };
+    };
+  }
+  async keys() {
+    return Object.keys(this.#cipher);
+  }
+  async get(key) {
+    if (this.#plain.has(key)) return this.#plain.get(key);
+    if (!(key in this.#cipher)) return undefined;
+    try {
+      const value = dpapi(UNPROTECT, this.#cipher[key]);
+      this.#plain.set(key, value);
+      return value;
+    } catch {
+      return undefined;
+    }
+  }
+  async store(key, value) {
+    this.#cipher[key] = dpapi(PROTECT, String(value));
+    this.#plain.set(key, String(value));
+    this.#save();
+    for (const l of [...this.#listeners]) l({ key });
+  }
+  async delete(key) {
+    delete this.#cipher[key];
+    this.#plain.delete(key);
+    this.#save();
+    for (const l of [...this.#listeners]) l({ key });
+  }
+  #save() {
+    fs.mkdirSync(path.dirname(this.#file), { recursive: true });
+    fs.writeFileSync(this.#file, JSON.stringify(this.#cipher));
+  }
 }

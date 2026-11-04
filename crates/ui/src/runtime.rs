@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-const HOST_FILES: [(&str, &str); 6] = [
+const HOST_FILES: [(&str, &str); 8] = [
     (
         "configuration.mjs",
         include_str!("../../../extension-host/src/configuration.mjs"),
@@ -24,6 +24,16 @@ const HOST_FILES: [(&str, &str); 6] = [
     (
         "webview.mjs",
         include_str!("../../../extension-host/src/webview.mjs"),
+    ),
+    (
+        "app-root/node_modules.asar/node-pty/index.cjs",
+        include_str!("../../../extension-host/src/app-root/node_modules.asar/node-pty/index.cjs"),
+    ),
+    (
+        "app-root/node_modules.asar/node-pty/package.json",
+        include_str!(
+            "../../../extension-host/src/app-root/node_modules.asar/node-pty/package.json"
+        ),
     ),
 ];
 
@@ -65,6 +75,9 @@ fn write_host(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     for (name, text) in HOST_FILES {
         let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         if std::fs::read(&path).is_ok_and(|have| have == text.as_bytes()) {
             continue;
         }
@@ -100,14 +113,24 @@ mod tests {
     }
 
     #[test]
-    fn every_host_module_is_embedded() {
+    fn every_host_file_is_embedded() {
+        fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, base, out);
+                } else {
+                    let rel = path.strip_prefix(base).unwrap();
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extension-host/src");
-        let mut on_disk: Vec<String> = std::fs::read_dir(src)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
+        let mut on_disk = Vec::new();
+        walk(&src, &src, &mut on_disk);
         on_disk.sort();
-        let embedded: Vec<&str> = HOST_FILES.iter().map(|(n, _)| *n).collect();
+        let mut embedded: Vec<&str> = HOST_FILES.iter().map(|(n, _)| *n).collect();
+        embedded.sort();
         assert_eq!(on_disk, embedded);
     }
 

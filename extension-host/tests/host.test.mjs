@@ -102,7 +102,7 @@ test("unsupported top-level names are own keys so bundler interop does not see u
   for (const k of ["Hover", "TreeItem", "Range", "debug"]) {
     assert.ok(keys.includes(k), k);
   }
-  assert.throws(() => vscode.Hover.x(), /UnsupportedCapability/);
+  assert.throws(() => vscode.debug.x(), /UnsupportedCapability/);
 });
 
 test("ExtensionContext provides storage URIs, mode, and persistent Memento", async () => {
@@ -124,11 +124,25 @@ test("ExtensionContext provides storage URIs, mode, and persistent Memento", asy
 
 });
 
-test("secrets stay unsupported until backed by the OS credential store (PRD 7.2)", async () => {
+test("secrets are encrypted for the Windows user before they reach the disk (PRD 7.2)", async () => {
   const { createContext } = await import("../src/context.mjs");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "nanti-ctx-"));
   const c = createContext({ dir: MOCK, id: "p.n" }, { storageRoot: root, workspaceFolders: [] });
-  assert.throws(() => c.secrets.get("token"), /UnsupportedCapability.*secrets/);
+  if (process.platform !== "win32") {
+    assert.throws(() => c.secrets.get("token"), /UnsupportedCapability.*secrets/);
+  } else {
+    const seen = [];
+    c.secrets.onDidChange((e) => seen.push(e.key));
+    await c.secrets.store("token", "s3cret-value");
+    const file = path.join(root, "global", "p.n", "secrets.dpapi.json");
+    assert.ok(!fs.readFileSync(file, "utf8").includes("s3cret-value"), "no plaintext on disk");
+    const again = createContext({ dir: MOCK, id: "p.n" }, { storageRoot: root, workspaceFolders: [] });
+    assert.equal(await again.secrets.get("token"), "s3cret-value");
+    assert.equal(await again.secrets.get("other"), undefined);
+    await c.secrets.delete("token");
+    assert.equal(await createContext({ dir: MOCK, id: "p.n" }, { storageRoot: root, workspaceFolders: [] }).secrets.get("token"), undefined);
+    assert.deepEqual(seen, ["token", "token"]);
+  }
   assert.equal(c.storageUri, undefined);
   fs.rmSync(root, { recursive: true });
 

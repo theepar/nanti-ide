@@ -368,3 +368,103 @@ export function makeDocument({ uri, fileName, languageId, version = 1, text = ""
   };
   return doc;
 }
+
+export const ProgressLocation = enumOf({ SourceControl: 1, Window: 10, Notification: 15 });
+export const DecorationRangeBehavior = enumOf({ OpenOpen: 0, ClosedClosed: 1, OpenClosed: 2, ClosedOpen: 3 });
+export const OverviewRulerLane = enumOf({ Left: 1, Center: 2, Right: 4, Full: 7 });
+export const CompletionItemTag = enumOf({ Deprecated: 1 });
+export const CompletionTriggerKind = enumOf({ Invoke: 0, TriggerCharacter: 1, TriggerForIncompleteCompletions: 2 });
+export const CompletionItemKind = enumOf({
+  Text: 0, Method: 1, Function: 2, Constructor: 3, Field: 4, Variable: 5, Class: 6, Interface: 7, Module: 8,
+  Property: 9, Unit: 10, Value: 11, Enum: 12, Keyword: 13, Snippet: 14, Color: 15, File: 16, Reference: 17,
+  Folder: 18, EnumMember: 19, Constant: 20, Struct: 21, Event: 22, Operator: 23, TypeParameter: 24, User: 25, Issue: 26,
+});
+export const InlayHintKind = enumOf({ Type: 1, Parameter: 2 });
+export const SymbolTag = enumOf({ Deprecated: 1 });
+export const UIKind = enumOf({ Desktop: 1, Web: 2 });
+export const CodeActionTriggerKind = enumOf({ Invoke: 1, Automatic: 2 });
+
+export class CodeActionKind {
+  constructor(value) {
+    this.value = value;
+  }
+  append(part) {
+    return new CodeActionKind(this.value ? `${this.value}.${part}` : part);
+  }
+  contains(other) {
+    return this.value === other.value || other.value.startsWith(`${this.value}.`);
+  }
+  intersects(other) {
+    return this.contains(other) || other.contains(this);
+  }
+}
+for (const [name, value] of Object.entries({
+  Empty: "", QuickFix: "quickfix", Refactor: "refactor", RefactorExtract: "refactor.extract",
+  RefactorInline: "refactor.inline", RefactorMove: "refactor.move", RefactorRewrite: "refactor.rewrite",
+  Source: "source", SourceOrganizeImports: "source.organizeImports", SourceFixAll: "source.fixAll", Notebook: "notebook",
+})) CodeActionKind[name] = new CodeActionKind(value);
+
+export class CodeAction {
+  constructor(title, kind) {
+    this.title = title;
+    this.kind = kind;
+  }
+}
+export class CodeLens {
+  constructor(range, command) {
+    this.range = range;
+    this.command = command;
+  }
+  get isResolved() {
+    return !!this.command;
+  }
+}
+export class CompletionItem {
+  constructor(label, kind) {
+    this.label = label;
+    this.kind = kind;
+  }
+}
+export class CompletionList {
+  constructor(items = [], isIncomplete = false) {
+    this.items = items;
+    this.isIncomplete = isIncomplete;
+  }
+}
+export class DocumentLink {
+  constructor(range, target) {
+    this.range = range;
+    this.target = target;
+  }
+}
+export class Hover {
+  constructor(contents, range) {
+    this.contents = Array.isArray(contents) ? contents : [contents];
+    this.range = range;
+  }
+}
+export class InlayHint {
+  constructor(position, label, kind) {
+    this.position = position;
+    this.label = label;
+    this.kind = kind;
+  }
+}
+export class SymbolInformation {
+  constructor(name, kind, containerName, location) {
+    this.name = name;
+    this.kind = kind;
+    this.containerName = containerName ?? "";
+    this.location = location;
+  }
+}
+export class CallHierarchyItem {
+  constructor(kind, name, detail, uri, range, selectionRange) {
+    Object.assign(this, { kind, name, detail, uri, range, selectionRange });
+  }
+}
+export class TypeHierarchyItem {
+  constructor(kind, name, detail, uri, range, selectionRange) {
+    Object.assign(this, { kind, name, detail, uri, range, selectionRange });
+  }
+}
