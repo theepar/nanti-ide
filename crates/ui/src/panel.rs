@@ -466,7 +466,7 @@ fn run_worker(
     let id = host.load_extension(&cfg.extension_dir)?;
     let state = host.activate_extension(&id)?;
     selftest_log(log, &format!("extension {id} state={state}"));
-    let handle = host.resolve_view(&cfg.view_type)?;
+    let mut handle = host.resolve_view(&cfg.view_type)?;
     selftest_log(log, &format!("view resolved handle={handle}"));
 
     let mut seen_pong = false;
@@ -525,6 +525,22 @@ fn run_worker(
         let Some(n) = host.recv_notification(Duration::from_millis(20)) else {
             continue;
         };
+        if n.method == "webview.panelCreated"
+            && let Some(new_handle) = n.params["handle"].as_str()
+        {
+            handle = new_handle.to_owned();
+            selftest_log(log, &format!("panel created handle={handle}"));
+            let roots = n.params["options"]["localResourceRoots"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(PathBuf::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let _ = ui.send(UiEvent::Roots(roots));
+            continue;
+        }
         let for_us = n.params["handle"] == json!(handle);
         match n.method.as_str() {
             "webview.setHtml" if for_us => {

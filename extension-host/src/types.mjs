@@ -383,6 +383,29 @@ export const InlayHintKind = enumOf({ Type: 1, Parameter: 2 });
 export const SymbolTag = enumOf({ Deprecated: 1 });
 export const UIKind = enumOf({ Desktop: 1, Web: 2 });
 export const CodeActionTriggerKind = enumOf({ Invoke: 1, Automatic: 2 });
+export const LogLevel = enumOf({ Off: 0, Trace: 1, Debug: 2, Info: 3, Warning: 4, Error: 5 });
+export const QuickInputButtonLocation = enumOf({ Title: 1, Inline: 2, Input: 3 });
+export const QuickPickItemKind = enumOf({ Separator: -1, Default: 0 });
+export const TreeItemCheckboxState = enumOf({ Unchecked: 0, Checked: 1 });
+export const FoldingRangeKind = enumOf({ Comment: 1, Imports: 2, Region: 3 });
+export const DocumentHighlightKind = enumOf({ Text: 0, Read: 1, Write: 2 });
+export const IndentAction = enumOf({ None: 0, Indent: 1, IndentOutdent: 2, Outdent: 3 });
+export const SignatureHelpTriggerKind = enumOf({ Invoke: 1, TriggerCharacter: 2, ContentChange: 3 });
+export const LanguageStatusSeverity = enumOf({ Information: 0, Warning: 1, Error: 2 });
+export const TaskScope = enumOf({ Global: 1, Workspace: 2 });
+export const TaskRevealKind = enumOf({ Always: 1, Silent: 2, Never: 3 });
+export const TaskPanelKind = enumOf({ Shared: 1, Dedicated: 2, New: 3 });
+export const TestRunProfileKind = enumOf({ Run: 1, Debug: 2, Coverage: 3 });
+export const ColorThemeKind = enumOf({ Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 });
+export const ExtensionKind = enumOf({ UI: 1, Workspace: 2 });
+export const FileChangeType = enumOf({ Changed: 1, Created: 2, Deleted: 3 });
+export const TextEditorCursorStyle = enumOf({ Line: 1, Block: 2, Underline: 3, LineThin: 4, BlockOutline: 5, UnderlineThin: 6 });
+export const TextEditorLineNumbersStyle = enumOf({ Off: 0, On: 1, Relative: 2, Interval: 3 });
+export const TextEditorSelectionChangeKind = enumOf({ Keyboard: 1, Mouse: 2, Command: 3 });
+export const CommentMode = enumOf({ Editing: 0, Preview: 1 });
+export const CommentThreadCollapsibleState = enumOf({ Collapsed: 0, Expanded: 1 });
+export const InlineCompletionTriggerKind = enumOf({ Invoke: 0, Automatic: 1 });
+export const QuickInputButtons = Object.freeze({ Back: Object.freeze({ iconPath: new ThemeIcon("arrow-left"), tooltip: "Back" }) });
 
 export class CodeActionKind {
   constructor(value) {
@@ -466,5 +489,206 @@ export class CallHierarchyItem {
 export class TypeHierarchyItem {
   constructor(kind, name, detail, uri, range, selectionRange) {
     Object.assign(this, { kind, name, detail, uri, range, selectionRange });
+  }
+}
+export class SnippetString {
+  constructor(value = "") {
+    this.value = value;
+  }
+  appendText(string) {
+    this.value += String(string).replace(/[$}\\`]/g, "\\$&");
+    return this;
+  }
+  appendTabstop(number = 1) {
+    this.value += `$${number}`;
+    return this;
+  }
+  appendPlaceholder(value, number = 1) {
+    if (typeof value === "function") {
+      const nested = new SnippetString();
+      value(nested);
+      this.value += `\${${number}:${nested.value}}`;
+    } else {
+      this.value += `\${${number}:${String(value)}}`;
+    }
+    return this;
+  }
+  appendChoice(values, number = 1) {
+    this.value += `\${${number}|${values.join(",")}|}`;
+    return this;
+  }
+  appendVariable(name, defaultValue) {
+    if (defaultValue === undefined) {
+      this.value += `$${name}`;
+    } else if (typeof defaultValue === "function") {
+      const nested = new SnippetString();
+      defaultValue(nested);
+      this.value += `\${${name}:${nested.value}}`;
+    } else {
+      this.value += `\${${name}:${String(defaultValue)}}`;
+    }
+    return this;
+  }
+}
+export class SemanticTokensLegend {
+  constructor(tokenTypes = [], tokenModifiers = []) {
+    this.tokenTypes = tokenTypes;
+    this.tokenModifiers = tokenModifiers;
+  }
+}
+export class SemanticTokens {
+  constructor(data, resultId) {
+    this.data = data;
+    this.resultId = resultId;
+  }
+}
+export class SemanticTokensBuilder {
+  constructor(legend) {
+    this.legend = legend;
+    this._data = [];
+  }
+  push() {}
+  build(resultId) {
+    return new SemanticTokens(new Uint32Array(this._data), resultId);
+  }
+}
+export class WorkspaceEdit {
+  #edits = new Map();
+  get size() {
+    return this.#edits.size;
+  }
+  replace(uri, range, newText) {
+    this.set(uri, [...(this.get(uri) ?? []), TextEdit.replace(range, newText)]);
+  }
+  insert(uri, position, newText) {
+    this.set(uri, [...(this.get(uri) ?? []), TextEdit.insert(position, newText)]);
+  }
+  delete(uri, range) {
+    this.set(uri, [...(this.get(uri) ?? []), TextEdit.delete(range)]);
+  }
+  has(uri) {
+    return this.#edits.has(uri.toString());
+  }
+  set(uri, edits) {
+    this.#edits.set(uri.toString(), { uri, edits: edits ?? [] });
+  }
+  get(uri) {
+    return this.#edits.get(uri.toString())?.edits ?? [];
+  }
+  entries() {
+    return [...this.#edits.values()].map((e) => [e.uri, e.edits]);
+  }
+  createFile() {}
+  deleteFile() {}
+  renameFile() {}
+}
+export class ParameterInformation {
+  constructor(label, documentation) {
+    this.label = label;
+    this.documentation = documentation;
+  }
+}
+export class SignatureInformation {
+  constructor(label, documentation) {
+    this.label = label;
+    this.documentation = documentation;
+    this.parameters = [];
+  }
+}
+export class SignatureHelp {
+  constructor() {
+    this.signatures = [];
+    this.activeSignature = 0;
+    this.activeParameter = 0;
+  }
+}
+export class FoldingRange {
+  constructor(start, end, kind) {
+    this.start = start;
+    this.end = end;
+    this.kind = kind;
+  }
+}
+export class DocumentHighlight {
+  constructor(range, kind = DocumentHighlightKind.Text) {
+    this.range = range;
+    this.kind = kind;
+  }
+}
+export class DocumentSymbol {
+  constructor(name, detail, kind, range, selectionRange) {
+    Object.assign(this, { name, detail, kind, range, selectionRange, children: [] });
+  }
+}
+export class SelectionRange {
+  constructor(range, parent) {
+    this.range = range;
+    this.parent = parent;
+  }
+}
+export class EvaluatableExpression {
+  constructor(range, expression) {
+    this.range = range;
+    this.expression = expression;
+  }
+}
+export class InlineCompletionItem {
+  constructor(insertText, range, command) {
+    this.insertText = insertText;
+    this.range = range;
+    this.command = command;
+  }
+}
+export class InlineCompletionList {
+  constructor(items = []) {
+    this.items = items;
+  }
+}
+export class TaskGroup {
+  static Clean = new TaskGroup("clean", "Clean");
+  static Build = new TaskGroup("build", "Build");
+  static Rebuild = new TaskGroup("rebuild", "Rebuild");
+  static Test = new TaskGroup("test", "Test");
+  constructor(id, label) {
+    this.id = id;
+    this.label = label;
+  }
+}
+export class Task {
+  constructor(taskDefinition, scope, name, source, execution, problemMatchers) {
+    Object.assign(this, {
+      definition: taskDefinition,
+      scope,
+      name,
+      source,
+      execution,
+      problemMatchers: Array.isArray(problemMatchers) ? problemMatchers : problemMatchers ? [problemMatchers] : [],
+      presentationOptions: {},
+      runOptions: {},
+    });
+  }
+}
+export class ProcessExecution {
+  constructor(process, args, options) {
+    this.process = process;
+    this.args = Array.isArray(args) ? args : [];
+    this.options = Array.isArray(args) ? options : args;
+  }
+}
+export class ShellExecution {
+  constructor(commandLineOrCommand, argsOrOptions, options) {
+    if (Array.isArray(argsOrOptions)) {
+      this.command = commandLineOrCommand;
+      this.args = argsOrOptions;
+      this.options = options;
+    } else {
+      this.commandLine = commandLineOrCommand;
+      this.options = argsOrOptions;
+    }
+  }
+}
+export class CustomExecution {
+  constructor(callback) {
+    this.callback = callback;
   }
 }

@@ -519,6 +519,19 @@ test("live editor buffer sync between IDE and host (AI-04 / AI-05 / VH-04)", asy
   api.syncCloseDocument({ uri: fileUri });
   assert.equal(doc.isClosed, true);
   assert.equal(api.vscode.workspace.textDocuments.length, 0);
-
 });
+
+test("commands.executeCommand handles <viewType>.focus and built-in workbench commands", async () => {
+  const { createVscode } = await import("../src/vscode-api.mjs");
+  const notes = [];
+  const { vscode } = createVscode({ notify: (method, params) => notes.push({ method, params }) });
+
+  await vscode.commands.executeCommand("claudeVSCodeSidebar.focus");
+  assert.deepEqual(notes, [{ method: "webview.reveal", params: { viewType: "claudeVSCodeSidebar", preserveFocus: false } }]);
+
+  await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+  const cmds = await vscode.commands.getCommands();
+  assert.ok(cmds.includes("workbench.action.focusActiveEditorGroup"));
+});
+
 

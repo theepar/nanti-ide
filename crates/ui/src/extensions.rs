@@ -291,22 +291,40 @@ pub fn extensions_dir(config_dir: &Path) -> PathBuf {
     config_dir.join("extensions")
 }
 
-// A webview gated on a context key the extension sets itself (Gemini's Outline) never resolves here, so prefer views with no `when` or only `config.*` terms.
+// A webview gated on a context key the extension sets itself (Gemini's Outline) never resolves here, so prefer views with no `when` or only `config.*` terms, and prefer the primary activitybar container and named views over unnamed auxiliary views (Claude Code's sessions list).
 fn main_webview(manifest: &serde_json::Value) -> Option<String> {
     let views = manifest.pointer("/contributes/views")?.as_object()?;
+    let primary_container = manifest
+        .pointer("/contributes/viewsContainers/activitybar/0/id")
+        .and_then(|v| v.as_str());
     let gated_on_runtime_state = |v: &serde_json::Value| {
         v.get("when")
             .and_then(|w| w.as_str())
             .is_some_and(|w| w.split("&&").any(|t| !t.trim().starts_with("config.")))
     };
+    let unnamed = |v: &serde_json::Value| {
+        v.get("name")
+            .and_then(|n| n.as_str())
+            .is_none_or(|n| n.trim().is_empty())
+    };
     views
-        .values()
-        .filter_map(|l| l.as_array())
-        .flatten()
-        .filter(|v| v.get("type").and_then(|t| t.as_str()) == Some("webview"))
-        .filter(|v| v.get("id").and_then(|i| i.as_str()).is_some())
-        .min_by_key(|v| gated_on_runtime_state(v))
-        .and_then(|v| v.get("id")?.as_str().map(str::to_owned))
+        .iter()
+        .flat_map(|(container, l)| {
+            l.as_array()
+                .into_iter()
+                .flatten()
+                .map(move |v| (container.as_str(), v))
+        })
+        .filter(|(_, v)| v.get("type").and_then(|t| t.as_str()) == Some("webview"))
+        .filter(|(_, v)| v.get("id").and_then(|i| i.as_str()).is_some())
+        .min_by_key(|(container, v)| {
+            (
+                gated_on_runtime_state(v),
+                primary_container.is_some_and(|c| *container != c),
+                unnamed(v),
+            )
+        })
+        .and_then(|(_, v)| v.get("id")?.as_str().map(str::to_owned))
 }
 
 fn read_manifest(dir: &Path) -> Option<Extension> {
@@ -758,7 +776,16 @@ pub fn load_panel_choice(config_dir: &Path) -> Option<(PathBuf, String)> {
     let j: serde_json::Value = serde_json::from_str(&text).ok()?;
     let dir = PathBuf::from(j.get("dir")?.as_str()?);
     let view = j.get("view")?.as_str()?.to_owned();
-    (dir.join("package.json").is_file() && !view.is_empty()).then_some((dir, view))
+    let manifest_path = dir.join("package.json");
+    if !manifest_path.is_file() || view.is_empty() {
+        return None;
+    }
+    let view = std::fs::read_to_string(&manifest_path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|m| main_webview(&m))
+        .unwrap_or(view);
+    Some((dir, view))
 }
 
 const HTTP_TTL: Duration = Duration::from_secs(600);
@@ -1377,6 +1404,20 @@ mod tests {
                   { "id": "second", "type": "webview", "when": "k.two" }],
         }}});
         assert_eq!(main_webview(&only_gated).as_deref(), Some("first"));
+        let claude = serde_json::json!({ "contributes": {
+            "viewsContainers": {
+                "activitybar": [
+                    { "id": "claude-sidebar", "title": "Claude Code" },
+                    { "id": "claude-sessions-sidebar", "title": "Claude Code" }
+                ]
+            },
+            "views": {
+                "claude-sessions-sidebar": [{ "id": "claudeVSCodeSessionsList", "type": "webview", "name": "", "when": "claude-vscode.sessionsListEnabled" }],
+                "claude-sidebar": [{ "id": "claudeVSCodeSidebar", "type": "webview", "name": "Claude Code", "when": "claude-code:doesNotSupportSecondarySidebar" }],
+                "claude-sidebar-secondary": [{ "id": "claudeVSCodeSidebarSecondary", "type": "webview", "name": "Claude Code", "when": "!claude-code:doesNotSupportSecondarySidebar" }],
+            }
+        }});
+        assert_eq!(main_webview(&claude).as_deref(), Some("claudeVSCodeSidebar"));
     }
 
     fn make_vsix(work: &Path, name: &str, manifest: &str) -> PathBuf {

@@ -2008,6 +2008,28 @@ impl Workbench {
                             }))
                     }))
             }))
+            .children(self.model.panel_extension.is_some().then(|| {
+                let webview_active = matches!(
+                    self.model.active().map(|t| &t.content),
+                    Some(TabContent::Webview)
+                ) && self.model.ext_detail.is_none()
+                    && !self.model.settings_open;
+                div()
+                    .id("activity-extension-panel")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(40.))
+                    .h(px(40.))
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(theme::HOVER())))
+                    .when(webview_active, |d| d.bg(rgb(theme::SELECTED())))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.apply_command(Command::OpenExtensionPanel, window, cx);
+                    }))
+                    .child(self.extension_icon(22.))
+            }))
             .child(div().flex_1())
             .child(
                 div()
@@ -2781,6 +2803,33 @@ impl Workbench {
     }
 
     fn editor(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        if matches!(
+            self.model.active().map(|t| &t.content),
+            Some(TabContent::Webview)
+        ) {
+            let slot = self.webview_bounds.clone();
+            let entity = cx.entity();
+            return div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .size_full()
+                .bg(rgb(theme::EDITOR()))
+                .track_focus(&self.focus)
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, (), _window, cx| {
+                            if slot.get() != Some(bounds) {
+                                slot.set(Some(bounds));
+                                let entity = entity.clone();
+                                cx.defer(move |cx| entity.update(cx, |_, cx| cx.notify()));
+                            }
+                        },
+                    )
+                    .size_full(),
+                );
+        }
         let base = div()
             .id("editor")
             .size_full()

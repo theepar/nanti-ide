@@ -182,7 +182,7 @@ export class EventEmitter {
   }
 }
 
-export const HOST_VERSION = "0.0.1";
+export const HOST_VERSION = "1.96.0";
 
 export class RelativePattern {
   constructor(base, pattern) {
@@ -434,6 +434,19 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     return new Disposable(() => map.delete(scheme));
   };
 
+  const BUILTIN_WORKBENCH_COMMANDS = new Set([
+    "workbench.action.focusActiveEditorGroup",
+    "workbench.action.newGroupRight",
+    "workbench.action.newGroupBelow",
+    "workbench.action.lockEditorGroup",
+    "workbench.action.unlockEditorGroup",
+    "workbench.action.closeActiveEditor",
+    "workbench.action.keepEditor",
+    "workbench.action.reopenClosedEditor",
+    "workbench.action.reloadWindow",
+    "workbench.action.openSettings",
+  ]);
+
   const commands = strict("vscode.commands", {
     registerCommand(id, handler) {
       if (commandTable.has(id)) throw new Error(`command '${id}' already exists`);
@@ -449,10 +462,19 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
       });
       return new Disposable(() => commandTable.delete(id));
     },
+    getCommands: async () => [...commandTable.keys(), ...BUILTIN_WORKBENCH_COMMANDS],
     async executeCommand(id, ...args) {
       const h = commandTable.get(id);
-      if (!h) throw new Error(`command '${id}' not found`);
-      return h(...args);
+      if (h) return h(...args);
+      if (typeof id === "string" && id.endsWith(".focus")) {
+        const viewType = id.slice(0, -".focus".length);
+        notify("webview.reveal", { viewType, preserveFocus: false });
+        return undefined;
+      }
+      if (BUILTIN_WORKBENCH_COMMANDS.has(id)) {
+        return undefined;
+      }
+      throw new Error(`command '${id}' not found`);
     },
   });
 
@@ -826,17 +848,41 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
       }
       return channel;
     },
+    activeColorTheme: { kind: 2 },
+    onDidChangeActiveColorTheme: emitter("window.onDidChangeActiveColorTheme").event,
+    registerTreeDataProvider: () => new Disposable(),
+    createTreeView: () => ({
+      onDidChangeExpansionState: new EventEmitter().event,
+      onDidChangeSelection: new EventEmitter().event,
+      onDidChangeVisibility: new EventEmitter().event,
+      onDidCollapseElement: new EventEmitter().event,
+      onDidExpandElement: new EventEmitter().event,
+      selection: [],
+      visible: false,
+      message: undefined,
+      title: undefined,
+      description: undefined,
+      badge: undefined,
+      reveal: async () => {},
+      dispose() {},
+    }),
+    registerTerminalLinkProvider: () => new Disposable(),
+    onDidChangeActiveNotebookEditor: new EventEmitter().event,
+    onDidStartTerminalShellExecution: new EventEmitter().event,
+    onDidWriteTerminalData: new EventEmitter().event,
   });
 
   const env = strict("vscode.env", {
     openExternal,
     appName: "Nanti",
+    appHost: "desktop",
     appRoot: path.join(path.dirname(fileURLToPath(import.meta.url)), "app-root"),
     language: "en",
     uriScheme: "nanti",
     uiKind: 1,
     remoteName: undefined,
     shell: process.env.ComSpec ?? process.env.SHELL ?? "",
+    onDidChangeShell: new EventEmitter().event,
     machineId: crypto.createHash("sha256").update(os.hostname()).digest("hex"),
     sessionId: crypto.randomUUID(),
     isTelemetryEnabled: false,
@@ -882,6 +928,18 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     onDidChangeDiagnostics: emitter("languages.onDidChangeDiagnostics").event,
     getDiagnostics: () => [],
     setLanguageConfiguration: () => new Disposable(),
+    createLanguageStatusItem: (id, selector) => ({
+      id,
+      selector,
+      name: undefined,
+      text: "",
+      detail: undefined,
+      severity: 0,
+      command: undefined,
+      accessibilityInformation: undefined,
+      busy: false,
+      dispose() {},
+    }),
     createDiagnosticCollection(name) {
       const store = new Map();
       return {

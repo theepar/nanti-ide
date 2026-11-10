@@ -447,13 +447,27 @@ impl Workbench {
                         .text_color(rgb(0x8fd19e))
                         .child("Installed"),
                 )
-                .children(view.filter(|_| !in_panel).map(|view| {
+                .children(view.clone().filter(|_| !in_panel).map(|view| {
+                    let panel_dir = panel_dir.clone();
                     Self::detail_button("ext-detail-panel", "Use as extension panel", false)
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.model.use_as_panel_extension(&panel_dir, &view);
                             this.drain_requests(window, cx);
                             cx.notify();
                         }))
+                }))
+                .children(view.filter(|_| in_panel).map(|view| {
+                    Self::detail_button("ext-detail-open-panel", "Open panel", false).on_click(
+                        cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            if this.model.panel_running {
+                                this.model.open_extension_tab();
+                            } else {
+                                this.model.use_as_panel_extension(&panel_dir, &view);
+                                this.drain_requests(window, cx);
+                            }
+                            cx.notify();
+                        }),
+                    )
                 }))
                 .children(in_panel.then(|| {
                     div()

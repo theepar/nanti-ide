@@ -799,6 +799,7 @@ impl Model {
         if self.extensions.is_empty() {
             self.recommend_tried = false;
         }
+        self.panel_icon = self.extension_vector_icon();
     }
 
     pub fn confirm_remove_extension(&mut self, dir: &Path) {

@@ -1230,12 +1230,24 @@ impl Model {
             Command::OpenExtensionPanel => {
                 if self.panel_running {
                     self.open_extension_tab();
-                } else if let (Some(dir), Some(cfg)) =
-                    (self.panel_extension.clone(), self.config_dir.clone())
+                } else if let Some(cfg) = self.config_dir.clone()
                     && let Some((chosen, view)) = crate::extensions::load_panel_choice(&cfg)
-                    && chosen == dir
+                    && chosen.is_dir()
                 {
-                    self.panel_request = Some((dir, view));
+                    self.panel_request = Some((chosen, view));
+                } else if let Some((dir, view)) = self
+                    .extensions
+                    .iter()
+                    .find(|e| {
+                        e.view_type.is_some()
+                            && self
+                                .panel_extension
+                                .as_deref()
+                                .is_none_or(|p| p == e.dir)
+                    })
+                    .and_then(|e| Some((e.dir.clone(), e.view_type.clone()?)))
+                {
+                    self.use_as_panel_extension(&dir, &view);
                 } else {
                     self.say("Extensions", "No extension panel is set; install one first");
                 }
