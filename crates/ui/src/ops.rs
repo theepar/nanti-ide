@@ -49,8 +49,10 @@ impl Model {
         }
         self.active()
             .filter(|t| {
-                matches!(t.content, TabContent::Text(_) | TabContent::Unavailable(_))
-                    && t.path.exists()
+                matches!(
+                    t.content,
+                    TabContent::Text(_) | TabContent::Unavailable(_) | TabContent::Media(_)
+                ) && t.path.exists()
             })
             .map(|t| t.path.clone())
     }
@@ -1401,4 +1403,14 @@ impl Model {
             .as_ref()
             .is_some_and(|p| matches!(p.mode, PaletteMode::Input(_)))
     }
+}
+
+/// Hands a file to the program the system uses for it.
+pub(crate) fn open_with_default(path: &Path) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer").arg(path).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
 }

@@ -127,3 +127,7 @@ Measuring: `node scripts/compat-store-list.mjs --out=list.txt` builds a list of 
 ## Go to definition (2026-12-06)
 
 `languages.registerDefinitionProvider` is now called. F12 or Ctrl+click in the editor sends `language.definition` through the language host; the first provider that returns anything wins, and `Location`, `Location[]` and `LocationLink[]` answers are accepted. The IDE jumps to the first location, opening the file when it is another one; a list of several is not shown yet, and nothing happens when no provider answers. Declaration, type definition, implementation and reference providers are still registry-only. The Rust and Go language servers keep their own paths and are not asked. The fixture extension jumps from a word to its first occurrence in a TOML file.
+
+## Media files (2026-12-06)
+
+Opening a `png`, `jpg`, `jpeg`, `gif`, `webp` or `bmp` file shows the picture in the tab, scaled to fit, with its name and size; there is no zoom or pan. `pdf`, video (`mp4`, `mkv`, `webm`, `mov`, `avi`, `m4v`) and audio (`mp3`, `wav`, `ogg`, `flac`, `m4a`, `aac`) files show a card with an "Open with default app" button that hands the file to the system. They are not played or rendered inside the IDE, and they are exempt from the 2 MB open limit because nothing is read. `svg` still opens as text. Custom editors registered by extensions (`registerCustomEditorProvider`) remain registry-only, so an extension that supplies its own PDF or video viewer does not take over these tabs.

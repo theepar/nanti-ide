@@ -83,6 +83,38 @@ pub enum TabContent {
     Unavailable(String),
     Diff(DiffView),
     Webview,
+    /// A file that is looked at, not edited: an image shown in the tab, or a document or recording handed to the system.
+    Media(MediaKind),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaKind {
+    Image,
+    Pdf,
+    Video,
+    Audio,
+}
+
+impl MediaKind {
+    pub fn of(path: &Path) -> Option<Self> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        Some(match ext.as_str() {
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => Self::Image,
+            "pdf" => Self::Pdf,
+            "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" => Self::Video,
+            "mp3" | "wav" | "ogg" | "flac" | "m4a" | "aac" => Self::Audio,
+            _ => return None,
+        })
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Image => "Image",
+            Self::Pdf => "PDF document",
+            Self::Video => "Video",
+            Self::Audio => "Audio",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -655,7 +687,10 @@ impl Model {
         let i = self.active_tab?;
         match &mut self.tabs.get_mut(i)?.content {
             TabContent::Text(e) => Some(e),
-            TabContent::Unavailable(_) | TabContent::Diff(_) | TabContent::Webview => None,
+            TabContent::Unavailable(_)
+            | TabContent::Diff(_)
+            | TabContent::Webview
+            | TabContent::Media(_) => None,
         }
     }
 
@@ -1574,6 +1609,12 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 fn load(path: &Path) -> TabContent {
+    if let Some(kind) = MediaKind::of(path) {
+        return match std::fs::metadata(path) {
+            Ok(_) => TabContent::Media(kind),
+            Err(e) => TabContent::Unavailable(format!("Cannot read file: {e}")),
+        };
+    }
     match std::fs::metadata(path) {
         Ok(m) if m.len() > MAX_OPEN_BYTES => {
             return TabContent::Unavailable(format!(
@@ -1911,7 +1952,9 @@ mod tests {
         match &m.active().unwrap().content {
             TabContent::Text(b) => assert_eq!(b.text(), "bee\n"),
             TabContent::Unavailable(r) => panic!("{r}"),
-            TabContent::Diff(_) | TabContent::Webview => panic!("unexpected tab"),
+            TabContent::Diff(_) | TabContent::Webview | TabContent::Media(_) => {
+                panic!("unexpected tab")
+            }
         }
     }
 
@@ -1928,6 +1971,28 @@ mod tests {
         assert!(matches!(
             m.active().unwrap().content,
             TabContent::Unavailable(_)
+        ));
+    }
+
+    #[test]
+    fn images_pdfs_and_recordings_open_as_media_even_when_large() {
+        let ws = workspace("media");
+        std::fs::write(ws.0.join("pic.png"), [0u8; 8]).unwrap();
+        std::fs::write(
+            ws.0.join("big.mp4"),
+            vec![0u8; (MAX_OPEN_BYTES + 1) as usize],
+        )
+        .unwrap();
+        let mut m = Model::new(ws.0.clone());
+        m.open_file(&ws.0.join("pic.png"));
+        assert!(matches!(
+            m.active().unwrap().content,
+            TabContent::Media(MediaKind::Image)
+        ));
+        m.open_file(&ws.0.join("big.mp4"));
+        assert!(matches!(
+            m.active().unwrap().content,
+            TabContent::Media(MediaKind::Video)
         ));
     }
 
@@ -2002,7 +2067,9 @@ mod tests {
         match &m.tabs[0].content {
             TabContent::Text(e) => assert_eq!(e.text(), "bee\nX"),
             TabContent::Unavailable(r) => panic!("{r}"),
-            TabContent::Diff(_) | TabContent::Webview => panic!("unexpected tab"),
+            TabContent::Diff(_) | TabContent::Webview | TabContent::Media(_) => {
+                panic!("unexpected tab")
+            }
         }
     }
 
@@ -2083,7 +2150,9 @@ mod tests {
         match &m.tabs[0].content {
             TabContent::Text(e) => assert_eq!(e.text(), "theirs\n"),
             TabContent::Unavailable(r) => panic!("{r}"),
-            TabContent::Diff(_) | TabContent::Webview => panic!("unexpected tab"),
+            TabContent::Diff(_) | TabContent::Webview | TabContent::Media(_) => {
+                panic!("unexpected tab")
+            }
         }
         assert!(!m.tabs[0].is_dirty());
         assert_eq!(disk(&f), b"theirs\n");

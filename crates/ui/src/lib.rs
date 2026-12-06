@@ -3062,6 +3062,10 @@ impl Workbench {
                 .px_4()
                 .text_color(rgb(theme::TEXT_DIM()))
                 .child(SharedString::from(reason.clone())),
+            Some(TabContent::Media(kind)) => {
+                let path = self.model.active().map(|t| t.path.clone());
+                base.child(self.media_view(*kind, path.unwrap_or_default(), cx))
+            }
             Some(TabContent::Webview) => {
                 let slot = self.webview_bounds.clone();
                 let entity = cx.entity();
@@ -3539,12 +3543,13 @@ impl Workbench {
                             }),
                         )
                     }
-                    TabContent::Unavailable(_) | TabContent::Diff(_) | TabContent::Webview => {
-                        (None, None)
-                    }
+                    TabContent::Unavailable(_)
+                    | TabContent::Diff(_)
+                    | TabContent::Webview
+                    | TabContent::Media(_) => (None, None),
                 };
-                let lang =
-                    (!matches!(t.content, TabContent::Webview)).then(|| model::tab_language(t));
+                let lang = (!matches!(t.content, TabContent::Webview | TabContent::Media(_)))
+                    .then(|| model::tab_language(t));
                 (pos, eol, lang)
             }
             None => (None, None, None),
@@ -3694,7 +3699,10 @@ impl Workbench {
         let tab = self.model.active()?;
         match &tab.content {
             TabContent::Text(e) => self.highlights_for_tab(e, tab),
-            TabContent::Unavailable(_) | TabContent::Diff(_) | TabContent::Webview => None,
+            TabContent::Unavailable(_)
+            | TabContent::Diff(_)
+            | TabContent::Webview
+            | TabContent::Media(_) => None,
         }
     }
 
@@ -5514,7 +5522,10 @@ impl EntityInputHandler for Workbench {
         }
         match &self.model.active()?.content {
             TabContent::Text(e) => e.marked_utf16(),
-            TabContent::Unavailable(_) | TabContent::Diff(_) | TabContent::Webview => None,
+            TabContent::Unavailable(_)
+            | TabContent::Diff(_)
+            | TabContent::Webview
+            | TabContent::Media(_) => None,
         }
     }
 
@@ -5637,7 +5648,10 @@ impl EntityInputHandler for Workbench {
         let pos = self.position_at(point, window)?;
         match &self.model.active()?.content {
             TabContent::Text(e) => Some(e.chars_range_to_utf16(pos..pos).start),
-            TabContent::Unavailable(_) | TabContent::Diff(_) | TabContent::Webview => None,
+            TabContent::Unavailable(_)
+            | TabContent::Diff(_)
+            | TabContent::Webview
+            | TabContent::Media(_) => None,
         }
     }
 }

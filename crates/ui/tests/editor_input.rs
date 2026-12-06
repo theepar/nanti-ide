@@ -46,7 +46,9 @@ fn text_of(window: gpui::WindowHandle<Workbench>, cx: &mut VisualTestContext) ->
         .read_with(cx, |wb, _| match &wb.model().active().unwrap().content {
             TabContent::Text(e) => e.text(),
             TabContent::Unavailable(r) => panic!("{r}"),
-            TabContent::Diff(_) | TabContent::Webview => panic!("unexpected tab"),
+            TabContent::Diff(_) | TabContent::Webview | TabContent::Media(_) => {
+                panic!("unexpected tab")
+            }
         })
         .unwrap()
 }

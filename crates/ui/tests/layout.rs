@@ -203,7 +203,9 @@ fn maximize_and_hide_the_panel_with_the_keyboard(cx: &mut TestAppContext) {
         .read_with(cx, |wb, _| match &wb.model().active().unwrap().content {
             ui::model::TabContent::Text(e) => e.text(),
             ui::model::TabContent::Unavailable(r) => panic!("{r}"),
-            ui::model::TabContent::Diff(_) | ui::model::TabContent::Webview => {
+            ui::model::TabContent::Diff(_)
+            | ui::model::TabContent::Webview
+            | ui::model::TabContent::Media(_) => {
                 panic!("unexpected tab")
             }
         })
