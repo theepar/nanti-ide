@@ -18,6 +18,7 @@ pub(crate) struct HoverState {
     /// The document position a request was sent for, or the card shows.
     target: Option<(String, usize, usize)>,
     request: u64,
+    definition: u64,
     at: (f32, f32),
     card: Option<Vec<Block>>,
 }
@@ -108,6 +109,75 @@ impl Workbench {
         }
     }
 
+    /// Asks the providers where the name at the cursor, or at `offset` when given, is defined.
+    pub(crate) fn go_to_definition(&mut self, offset: Option<usize>) {
+        if self.hover.host.is_none() {
+            return;
+        }
+        let Some(tab) = self.model.active() else {
+            return;
+        };
+        let crate::model::TabContent::Text(e) = &tab.content else {
+            return;
+        };
+        let buffer = e.buffer();
+        let at = offset.unwrap_or_else(|| e.cursor());
+        let line = buffer.line_of(at);
+        let character = buffer
+            .line_text(line)
+            .chars()
+            .take(at - buffer.line_start(line))
+            .map(char::len_utf16)
+            .sum();
+        let uri = format!("file:///{}", tab.path.to_string_lossy().replace('\\', "/"));
+        self.hover.definition += 1;
+        let id = self.hover.definition;
+        self.hover_forward(LangCommand::Definition {
+            id,
+            uri,
+            line,
+            character,
+        });
+    }
+
+    /// Opens the first location (in this tab when it is the same file) and puts the cursor on the name.
+    fn jump_to(&mut self, locations: &[crate::language_host::Location]) -> bool {
+        let Some(target) = locations.first() else {
+            return false;
+        };
+        let norm = |s: &str| s.replace('\\', "/").to_lowercase();
+        let wanted = norm(&target.path);
+        let here = self
+            .model
+            .active()
+            .is_some_and(|t| norm(&t.path.to_string_lossy()) == wanted);
+        if !here {
+            self.model.open_file(std::path::Path::new(&target.path));
+        }
+        let ((line, character), _) = target.range;
+        let Some(e) = self.model.active_editor_mut() else {
+            return true;
+        };
+        let buffer = e.buffer();
+        let line = line.min(buffer.len_lines().saturating_sub(1));
+        let mut units = 0;
+        let col = buffer
+            .line_text(line)
+            .chars()
+            .take_while(|c| {
+                let before = units;
+                units += c.len_utf16();
+                before < character
+            })
+            .count();
+        let at = buffer.line_start(line) + col;
+        e.set_cursor(at, false);
+        self.hover_clear();
+        self.completion_close();
+        self.reveal_cursor();
+        true
+    }
+
     pub(crate) fn hover_clear(&mut self) {
         self.hover.target = None;
         self.hover.card = None;
@@ -137,6 +207,11 @@ impl Workbench {
                     items,
                     incomplete,
                 } => changed |= self.completion_apply(id, items, incomplete),
+                LangEvent::Definition { id, locations } => {
+                    if id == self.hover.definition {
+                        changed |= self.jump_to(&locations);
+                    }
+                }
             }
         }
         changed

@@ -167,6 +167,10 @@ export function createHost({ notify = () => {} } = {}) {
       if (!vscodeApi) throw new Error("host not initialized");
       return vscodeApi.languageFeatures.complete(params);
     },
+    "language.definition": (params) => {
+      if (!vscodeApi) throw new Error("host not initialized");
+      return vscodeApi.languageFeatures.definition(params);
+    },
     "language.providers": () => (vscodeApi?.providerSummary() ?? []),
     "language.hover": (params) => {
       if (!vscodeApi) throw new Error("host not initialized");

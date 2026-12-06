@@ -204,5 +204,29 @@ export function createLanguageFeatures({ providers, documents, Position, Cancell
     return { items, incomplete };
   }
 
-  return { hover, complete, match: (selector, doc) => selectorScore(selector, doc, globToRegExp) };
+  async function definition({ uri, line, character }) {
+    const doc = documents.get(Uri.parse(uri).toString());
+    if (!doc) return { locations: [] };
+    const position = new Position(line, character);
+    const locations = [];
+    for (const { provider } of forDocument("Definition", doc)) {
+      const source = new CancellationTokenSource();
+      try {
+        const result = await withTimeout(Promise.resolve(provider.provideDefinition(doc, position, source.token)));
+        for (const loc of result ? (Array.isArray(result) ? result : [result]) : []) {
+          const target = loc.targetUri ?? loc.uri;
+          const range = toRange(loc.targetSelectionRange ?? loc.targetRange ?? loc.range);
+          if (target && range) locations.push({ uri: String(target.toString()), path: target.fsPath, range });
+        }
+      } catch (e) {
+        console.error(`[host] definition provider failed: ${e?.stack ?? e}`);
+      } finally {
+        source.cancel();
+      }
+      if (locations.length) break;
+    }
+    return { locations };
+  }
+
+  return { hover, complete, definition, match: (selector, doc) => selectorScore(selector, doc, globToRegExp) };
 }

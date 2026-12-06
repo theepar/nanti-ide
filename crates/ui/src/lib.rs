@@ -1798,6 +1798,11 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
+        if key == "f12" && !m.control && !m.alt && !m.shift {
+            self.go_to_definition(None);
+            cx.stop_propagation();
+            return;
+        }
         if key == "f2" && !m.control && !m.alt {
             return self.run_and_stop(Command::RenameItem, window, cx);
         }
@@ -1936,6 +1941,9 @@ impl Workbench {
                 _ => e.set_cursor(pos, ev.modifiers.shift),
             }
             self.dragging = ev.click_count < 2;
+            if ev.modifiers.control && ev.click_count == 1 && !ev.modifiers.shift {
+                self.go_to_definition(Some(pos));
+            }
         }
         cx.notify();
     }

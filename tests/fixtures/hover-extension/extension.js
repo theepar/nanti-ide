@@ -1,5 +1,6 @@
 // Answers every hover on a word with a heading, a paragraph and a code block, and offers a few crate names as
-// completions, so the hover card and the completion popup have something to show.
+// completions and jumps from a word to its first occurrence, so the hover card, the completion popup and go to
+// definition have something to show.
 const vscode = require("vscode");
 
 exports.activate = (context) => {
@@ -37,6 +38,17 @@ exports.activate = (context) => {
           return item;
         });
         return new vscode.CompletionList(items, false);
+      },
+    }),
+  );
+  context.subscriptions.push(
+    vscode.languages.registerDefinitionProvider("toml", {
+      provideDefinition(document, position) {
+        const range = document.getWordRangeAtPosition(position);
+        if (!range) return undefined;
+        const word = document.getText(range);
+        const first = document.positionAt(document.getText().indexOf(word));
+        return new vscode.Location(document.uri, new vscode.Range(first, first.translate(0, word.length)));
       },
     }),
   );

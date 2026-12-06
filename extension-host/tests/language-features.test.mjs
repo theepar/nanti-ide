@@ -123,3 +123,33 @@ test("completion providers answer with plain items; trigger characters reach the
   const triggered = await host.handle(req(5, "language.complete", { uri, line: 0, character: 2, triggerCharacter: "." }));
   assert.equal(triggered.result.incomplete, true);
 });
+
+test("definition providers answer with locations; the first provider that finds something wins", async () => {
+  const dir = hoverExtension(
+    "df",
+    ["onLanguage:toml"],
+    `ctx.subscriptions.push(vscode.languages.registerDefinitionProvider("toml", { provideDefinition: () => undefined }));
+     ctx.subscriptions.push(vscode.languages.registerDefinitionProvider("toml", {
+       provideDefinition(doc, pos) {
+         return [
+           new vscode.Location(vscode.Uri.file("/w/other.toml"), new vscode.Position(3, 1)),
+           { targetUri: doc.uri, targetRange: new vscode.Range(0, 0, 5, 0), targetSelectionRange: new vscode.Range(1, 2, 1, 6) },
+         ];
+       },
+     }));`,
+  );
+  const host = createHost();
+  await host.handle(req(1, "initialize", { workspaceFolders: [dir] }));
+  await host.handle(req(2, "extension.load", { path: dir }));
+  const uri = "file:///C:/w/Cargo.toml";
+  await host.handle(req(3, "workspace.didOpenTextDocument", { uri, languageId: "toml", version: 1, text: "name = 1\n" }));
+  const answer = await waitFor(async () => {
+    const r = await host.handle(req(4, "language.definition", { uri, line: 0, character: 2 }));
+    return r.result?.locations.length ? r.result : null;
+  });
+  assert.equal(answer.locations.length, 2);
+  assert.match(answer.locations[0].uri, /other\.toml$/);
+  assert.deepEqual(answer.locations[0].range, { start: { line: 3, character: 1 }, end: { line: 3, character: 1 } });
+  assert.deepEqual(answer.locations[1].range, { start: { line: 1, character: 2 }, end: { line: 1, character: 6 } });
+  assert.match(answer.locations[1].path, /Cargo\.toml$/);
+});

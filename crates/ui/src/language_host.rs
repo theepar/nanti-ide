@@ -35,6 +35,12 @@ pub enum LangCommand {
         line: usize,
         character: usize,
     },
+    Definition {
+        id: u64,
+        uri: String,
+        line: usize,
+        character: usize,
+    },
     Complete {
         id: u64,
         uri: String,
@@ -68,12 +74,27 @@ pub struct CompletionItem {
 #[derive(Debug)]
 pub enum LangEvent {
     /// Markdown blocks from every provider that answered; empty when nobody had anything to say.
-    Hover { id: u64, contents: Vec<String> },
+    Hover {
+        id: u64,
+        contents: Vec<String>,
+    },
     Completions {
         id: u64,
         items: Vec<CompletionItem>,
         incomplete: bool,
     },
+    Definition {
+        id: u64,
+        locations: Vec<Location>,
+    },
+}
+
+/// Where a definition lives: a document URI and the span of the name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Location {
+    pub uri: String,
+    pub path: String,
+    pub range: LangRange,
 }
 
 fn parse_range(v: &Value) -> Option<LangRange> {
@@ -229,6 +250,34 @@ fn handle(
                 })
                 .unwrap_or_default();
             return Ok(Some(LangEvent::Hover { id, contents }));
+        }
+        LangCommand::Definition {
+            id,
+            uri,
+            line,
+            character,
+        } => {
+            let answer = host
+                .request(
+                    "language.definition",
+                    json!({ "uri": uri, "line": line, "character": character }),
+                )
+                .unwrap_or(Value::Null);
+            let locations = answer["locations"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|l| {
+                            Some(Location {
+                                uri: l["uri"].as_str()?.to_owned(),
+                                path: l["path"].as_str()?.to_owned(),
+                                range: parse_range(&l["range"])?,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            return Ok(Some(LangEvent::Definition { id, locations }));
         }
         LangCommand::Complete {
             id,
