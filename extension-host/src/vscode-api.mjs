@@ -1,5 +1,6 @@
 // Anything else throws UnsupportedCapability and is logged; never a fake success.
 import { createExtraNamespaces } from "./namespaces.mjs";
+import { createLanguageFeatures } from "./language-features.mjs";
 import fs from "node:fs/promises";
 import crypto from "node:crypto";
 import os from "node:os";
@@ -386,7 +387,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     state.visibleEditors = [state.activeEditor];
     emitter("onDidOpenTextDocument").fire(doc);
     emitter("onDidChangeActiveTextEditor").fire(state.activeEditor);
-    return { ok: true };
+    return { ok: true, languageId: doc.languageId };
   }
 
   function syncChangeDocument({ uri, version, text, contentChanges }) {
@@ -1034,6 +1035,15 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
   }
   Object.assign(window, hub.forOwner(null));
   const vscode = strict("vscode", impl);
+  const languageFeatures = createLanguageFeatures({
+    providers,
+    documents: state.documents,
+    Position: types.Position,
+    CancellationTokenSource: impl.CancellationTokenSource,
+    Uri,
+    globToRegExp,
+  });
+  languages.match = languageFeatures.match;
 
   const norm = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
   const facades = new Map();
@@ -1063,6 +1073,8 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
   return {
     vscode,
     forFile,
+    languageFeatures,
+    providerSummary: () => providers.language.map((p) => ({ kind: p.kind, selector: p.selector })),
     registerExtensionDir: (dir) => extensionDirs.add(path.resolve(dir)),
     commandTable,
     config,

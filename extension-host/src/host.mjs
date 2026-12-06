@@ -50,6 +50,52 @@ export function createHost({ notify = () => {} } = {}) {
     return e;
   }
 
+  async function activate(id, e) {
+    try {
+      currentVscode = vscodeApi;
+      const req = createRequire(pathToFileURL(e.main));
+      delete req.cache[req.resolve(e.main)]; // fresh module per activation
+      e.module = req(e.main);
+      e.context = createContext(
+        { dir: e.dir, id, manifest: e.manifest, isActive: () => e.state === "activated", getExports: () => e.exports },
+        { storageRoot, workspaceFolders },
+      );
+      e.exports = await e.module.activate?.(e.context);
+      e.state = "activated"; // only after entry point loaded AND activate() resolved
+    } catch (err) {
+      e.state = "failed";
+      console.error(`[host] activation of ${id} failed: ${err?.stack ?? err}`);
+      throw Object.assign(new Error(String(err?.message ?? err)), { code: err?.code ?? "ActivationFailed" });
+    }
+    return { id, state: e.state };
+  }
+
+  // The IDE only knows a few file types; an extension's `contributes.languages` names the rest.
+  function contributedLanguage(uri) {
+    const file = decodeURIComponent(String(uri).split("/").pop() ?? "").toLowerCase();
+    for (const e of extensions.values()) {
+      for (const l of e.manifest.contributes?.languages ?? []) {
+        if ((l.filenames ?? []).some((f) => f.toLowerCase() === file)) return l.id;
+        if ((l.extensions ?? []).some((x) => file.endsWith(x.toLowerCase()))) return l.id;
+      }
+    }
+    return undefined;
+  }
+
+  // Starts, in the background, every loaded extension that asked to be woken by `event` (or by startup).
+  function activateByEvent(event) {
+    for (const [id, e] of extensions) {
+      if (e.state !== "installed" || e.activation) continue;
+      const wanted = [
+        ...(e.manifest.activationEvents ?? []),
+        ...(e.manifest.contributes?.languages ?? []).map((l) => `onLanguage:${l.id}`),
+      ];
+      if (wanted.includes(event) || wanted.includes("*") || wanted.includes("onStartupFinished")) {
+        handlers["extension.activate"]({ id }).catch(() => {});
+      }
+    }
+  }
+
   const handlers = {
     initialize(params = {}) {
       workspaceFolders = params.workspaceFolders ?? [];
@@ -86,26 +132,13 @@ export function createHost({ notify = () => {} } = {}) {
       };
     },
 
-    async "extension.activate"({ id }) {
+    "extension.activate"({ id }) {
       const e = ext(id);
       if (e.state === "activated") return { id, state: e.state };
-      try {
-        currentVscode = vscodeApi;
-        const req = createRequire(pathToFileURL(e.main));
-        delete req.cache[req.resolve(e.main)]; // fresh module per activation
-        e.module = req(e.main);
-        e.context = createContext(
-          { dir: e.dir, id, manifest: e.manifest, isActive: () => e.state === "activated", getExports: () => e.exports },
-          { storageRoot, workspaceFolders },
-        );
-        e.exports = await e.module.activate?.(e.context);
-        e.state = "activated"; // only after entry point loaded AND activate() resolved
-      } catch (err) {
-        e.state = "failed";
-        console.error(`[host] activation of ${id} failed: ${err?.stack ?? err}`);
-        throw Object.assign(new Error(String(err?.message ?? err)), { code: err?.code ?? "ActivationFailed" });
-      }
-      return { id, state: e.state };
+      e.activation ??= activate(id, e).finally(() => {
+        if (e.state === "failed") e.activation = null;
+      });
+      return e.activation;
     },
 
     async "extension.deactivate"({ id }) {
@@ -123,7 +156,18 @@ export function createHost({ notify = () => {} } = {}) {
       return (await vscodeApi.vscode.commands.executeCommand(command, ...args)) ?? null;
     },
 
-    "workspace.didOpenTextDocument": (params) => vscodeApi?.syncOpenDocument(params) ?? null,
+    "workspace.didOpenTextDocument"(params) {
+      const languageId =
+        !params.languageId || params.languageId === "plaintext" ? (contributedLanguage(params.uri) ?? params.languageId) : params.languageId;
+      const synced = vscodeApi?.syncOpenDocument({ ...params, languageId }) ?? null;
+      if (synced?.languageId) activateByEvent(`onLanguage:${synced.languageId}`);
+      return synced;
+    },
+    "language.providers": () => (vscodeApi?.providerSummary() ?? []),
+    "language.hover": (params) => {
+      if (!vscodeApi) throw new Error("host not initialized");
+      return vscodeApi.languageFeatures.hover(params);
+    },
     "workspace.didChangeTextDocument": (params) => vscodeApi?.syncChangeDocument(params) ?? null,
     "workspace.didSaveTextDocument": (params) => vscodeApi?.syncSaveDocument(params) ?? null,
     "workspace.didCloseTextDocument": (params) => vscodeApi?.syncCloseDocument(params) ?? null,

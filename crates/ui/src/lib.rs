@@ -23,6 +23,7 @@ pub mod extensions;
 pub mod find;
 pub mod format;
 pub mod icon_theme;
+pub mod language_host;
 pub mod launch;
 pub mod layout;
 pub mod lsp;
@@ -639,6 +640,7 @@ pub struct Workbench {
     webview_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     webview_applied: Option<(i32, i32, i32, i32)>,
     commit_card: Option<views::commit_tip::CardAnchor>,
+    hover: views::hover::HoverState,
     icon_theme_cache: RefCell<Option<(String, Option<Rc<icon_theme::IconTheme>>)>>,
     tabs_revealed: Cell<(Option<usize>, usize, bool)>,
     commit_tip: Option<gpui::Entity<views::commit_tip::CommitTip>>,
@@ -695,6 +697,7 @@ impl Workbench {
             webview_bounds: Rc::new(Cell::new(None)),
             webview_applied: Some((-1, -1, 0, 0)),
             commit_card: None,
+            hover: views::hover::HoverState::default(),
             icon_theme_cache: RefCell::new(None),
             tabs_revealed: Cell::new((None, 0, false)),
             commit_tip: None,
@@ -879,6 +882,54 @@ impl Workbench {
         ok
     }
 
+    /// Starts the language host the first time a document opens and some installed extension serves languages.
+    fn forward_to_language_host(&mut self, ev: &crate::model::DocSyncEvent) {
+        use crate::language_host::{LangCommand, LanguageHost, eligible};
+        use crate::model::DocSyncEvent;
+        if matches!(ev, DocSyncEvent::Reset) {
+            self.hover = views::hover::HoverState::default();
+            return;
+        }
+        if self.hover.host.is_none() && matches!(ev, DocSyncEvent::Open { .. }) {
+            let dirs = eligible(
+                &self.model.extensions,
+                self.model.panel_extension.as_deref(),
+            );
+            if dirs.is_empty() {
+                return;
+            }
+            let workspace = self.model.folder_open.then(|| self.model.root.clone());
+            self.hover.host = Some(LanguageHost::spawn(
+                runtime::node(),
+                runtime::host_entry(),
+                workspace,
+                dirs,
+            ));
+        }
+        let cmd = match ev {
+            DocSyncEvent::Open {
+                uri,
+                language_id,
+                version,
+                text,
+            } => LangCommand::DocOpen {
+                uri: uri.clone(),
+                language_id: language_id.clone(),
+                version: *version,
+                text: text.clone(),
+            },
+            DocSyncEvent::Change { uri, version, text } => LangCommand::DocChange {
+                uri: uri.clone(),
+                version: *version,
+                text: text.clone(),
+            },
+            DocSyncEvent::Save { uri } => LangCommand::DocSave { uri: uri.clone() },
+            DocSyncEvent::Close { uri } => LangCommand::DocClose { uri: uri.clone() },
+            DocSyncEvent::Reset => return,
+        };
+        self.hover_forward(cmd);
+    }
+
     pub fn pump(&mut self) -> bool {
         if self.drag.is_none() {
             self.save_layout_now();
@@ -891,6 +942,7 @@ impl Workbench {
         changed |= self.model.pump_problems();
         changed |= self.model.pump_marketplace();
         changed |= self.model.pump_discord();
+        changed |= self.pump_hover();
 
         if let Some(tab) = self.model.active()
             && let TabContent::Text(e) = &tab.content
@@ -926,6 +978,7 @@ impl Workbench {
         let sync_events: Vec<crate::model::DocSyncEvent> =
             std::mem::take(&mut self.model.doc_sync_events);
         for ev in &sync_events {
+            self.forward_to_language_host(ev);
             if let Some(panel) = self.panel.as_ref() {
                 match ev {
                     crate::model::DocSyncEvent::Open {
@@ -1392,6 +1445,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.focus_editor(window);
+        self.hover_clear();
         if self.model.prompt.is_some() {
             return;
         }
@@ -1879,6 +1933,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if !self.dragging || ev.pressed_button != Some(MouseButton::Left) {
+            if ev.pressed_button.is_none() {
+                self.hover_move(ev.position, window, cx);
+            }
             return;
         }
         if let Some(pos) = self.position_at(ev.position, window)
@@ -5757,6 +5814,7 @@ impl Render for Workbench {
             )
             .children(menus)
             .children(self.commit_card_overlay(window, cx))
+            .children(self.hover_overlay(window))
             .children(palette)
             .children(self.prompt_modal_overlay(cx))
     }

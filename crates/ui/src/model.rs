@@ -192,6 +192,44 @@ pub enum PickRequest {
     Vsix,
 }
 
+/// The VS Code language id for a file extension; anything unknown is left for the extensions' own language lists.
+fn language_id_for(ext: &str) -> &'static str {
+    match ext {
+        "rs" => "rust",
+        "go" => "go",
+        "js" | "mjs" | "cjs" => "javascript",
+        "jsx" => "javascriptreact",
+        "ts" | "mts" | "cts" => "typescript",
+        "tsx" => "typescriptreact",
+        "json" => "json",
+        "jsonc" => "jsonc",
+        "md" | "markdown" => "markdown",
+        "dart" => "dart",
+        "toml" => "toml",
+        "yaml" | "yml" => "yaml",
+        "html" | "htm" => "html",
+        "css" => "css",
+        "scss" => "scss",
+        "less" => "less",
+        "py" => "python",
+        "java" => "java",
+        "c" | "h" => "c",
+        "cpp" | "cc" | "cxx" | "hpp" => "cpp",
+        "cs" => "csharp",
+        "php" => "php",
+        "rb" => "ruby",
+        "sh" | "bash" => "shellscript",
+        "sql" => "sql",
+        "xml" => "xml",
+        "vue" => "vue",
+        "svelte" => "svelte",
+        "kt" => "kotlin",
+        "lua" => "lua",
+        "swift" => "swift",
+        _ => "plaintext",
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocSyncEvent {
     Open {
@@ -560,16 +598,7 @@ impl Model {
         if let TabContent::Text(e) = &content {
             let uri = format!("file:///{}", path.to_string_lossy().replace('\\', "/"));
             let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-            let lang = match ext {
-                "rs" => "rust",
-                "go" => "go",
-                "js" | "mjs" | "cjs" => "javascript",
-                "ts" => "typescript",
-                "json" => "json",
-                "md" => "markdown",
-                "dart" => "dart",
-                _ => "plaintext",
-            };
+            let lang = language_id_for(ext);
             self.doc_sync_events.push(DocSyncEvent::Open {
                 uri,
                 language_id: lang.to_owned(),
