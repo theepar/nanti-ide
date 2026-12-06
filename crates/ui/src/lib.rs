@@ -113,6 +113,12 @@ pub mod theme {
     }
 
     impl Palette {
+        /// Syntax colours used for a light theme that gives no rule for a token (VS Code Light+).
+        pub const LIGHT_TOKENS: [u32; 14] = [
+            0xaf00db, 0xa31515, 0x008000, 0x098658, 0x0000ff, 0x267f99, 0x795e26, 0x001080,
+            0x001080, 0x000000, 0x800000, 0x0000ff, 0xa31515, 0x0451a5,
+        ];
+        pub const LIGHT_ACCENT: u32 = 0x24292f;
         pub const DARK: Palette = Palette {
             scroll_track: 0x1e1e1e,
             scroll_thumb: 0x424242,
@@ -258,6 +264,107 @@ pub mod theme {
 
     pub fn MENU_BG() -> u32 {
         with(|p| p.menu_bg)
+    }
+
+    /// Relative luminance of an 0xRRGGBB colour, 0 (black) to 1 (white).
+    pub fn luminance(c: u32) -> f32 {
+        let channel = |shift: u32| {
+            let v = ((c >> shift) & 0xff) as f32 / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    /// `a` moved towards `b` by `t` (0 to 1), per channel.
+    pub fn mix(a: u32, b: u32, t: f32) -> u32 {
+        let channel = |shift: u32| {
+            let (x, y) = (((a >> shift) & 0xff) as f32, ((b >> shift) & 0xff) as f32);
+            ((x + (y - x) * t).round() as u32).min(255) << shift
+        };
+        channel(16) | channel(8) | channel(0)
+    }
+
+    pub fn is_light() -> bool {
+        with(|p| luminance(p.editor) > 0.5)
+    }
+
+    /// Text and icons that stand out most: white on a dark theme, near black on a light one.
+    pub fn STRONG() -> u32 {
+        if is_light() { 0x111111 } else { 0xffffff }
+    }
+
+    /// Text on a filled accent button.
+    pub fn ON_ACCENT() -> u32 {
+        with(|p| {
+            if luminance(p.accent) > 0.4 {
+                0x1e1e1e
+            } else {
+                0xffffff
+            }
+        })
+    }
+
+    pub fn ACCENT_HOVER() -> u32 {
+        with(|p| {
+            mix(
+                p.accent,
+                if luminance(p.accent) > 0.4 {
+                    0xffffff
+                } else {
+                    0x000000
+                },
+                0.5,
+            )
+        })
+    }
+
+    /// A faint wash over the current line.
+    pub fn LINE_WASH() -> u32 {
+        if is_light() { 0x0000000a } else { 0xffffff0a }
+    }
+
+    fn contrast(a: u32, b: u32) -> f32 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// Text on the status bar, which themes often colour on its own (a purple bar under a light theme).
+    pub fn STATUS_TEXT() -> u32 {
+        with(|p| {
+            if contrast(p.text, p.status_bar) >= 4.5 {
+                p.text
+            } else if luminance(p.status_bar) > 0.4 {
+                0x1f1f1f
+            } else {
+                0xffffff
+            }
+        })
+    }
+
+    pub fn STATUS_DIM() -> u32 {
+        with(|p| {
+            if contrast(p.text_dim, p.status_bar) >= 3.0 {
+                p.text_dim
+            } else {
+                mix(p.status_bar, STATUS_TEXT(), 0.75)
+            }
+        })
+    }
+
+    pub fn DIFF_ADD_BG() -> u32 {
+        with(|p| mix(p.editor, 0x2ea043, if is_light() { 0.16 } else { 0.18 }))
+    }
+
+    pub fn DIFF_DEL_BG() -> u32 {
+        with(|p| mix(p.editor, 0xf85149, if is_light() { 0.14 } else { 0.18 }))
+    }
+
+    pub fn DIFF_HEAD_BG() -> u32 {
+        with(|p| mix(p.editor, 0x3794ff, 0.14))
     }
 
     pub fn token_color(t: syntax::Token) -> u32 {
@@ -1984,7 +2091,11 @@ impl Workbench {
                     .child(assets::icon(
                         activity_icon(a),
                         22.,
-                        if selected { 0xffffff } else { theme::ICON() },
+                        if selected {
+                            theme::STRONG()
+                        } else {
+                            theme::ICON()
+                        },
                     ))
                     .children(badge.map(|n| {
                         div()
@@ -1999,7 +2110,7 @@ impl Workbench {
                             .justify_center()
                             .rounded_full()
                             .bg(rgb(theme::ACCENT()))
-                            .text_color(rgb(0x111111))
+                            .text_color(rgb(theme::ON_ACCENT()))
                             .text_size(px(10.))
                             .child(SharedString::from(if n > 99 {
                                 "99+".to_owned()
@@ -2051,7 +2162,7 @@ impl Workbench {
                         "settings",
                         22.,
                         if self.model.settings_open {
-                            0xffffff
+                            theme::STRONG()
                         } else {
                             theme::ICON()
                         },
@@ -2390,15 +2501,17 @@ impl Workbench {
                     .border_color(rgb(theme::BORDER()))
                     .cursor_pointer()
                     .when(active, |d| {
-                        d.bg(rgb(theme::EDITOR())).text_color(rgb(0xffffff)).child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .right_0()
-                                .h(px(2.))
-                                .bg(rgb(theme::ACCENT())),
-                        )
+                        d.bg(rgb(theme::EDITOR()))
+                            .text_color(rgb(theme::STRONG()))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .right_0()
+                                    .h(px(2.))
+                                    .bg(rgb(theme::ACCENT())),
+                            )
                     })
                     .when(!active, |d| {
                         d.text_color(rgb(theme::TEXT_DIM()))
@@ -2564,8 +2677,8 @@ impl Workbench {
                 })
                 .when(!destructive, |d| {
                     d.bg(rgb(theme::ACCENT()))
-                        .text_color(rgb(0x1e1e1e))
-                        .hover(|s| s.bg(rgb(0xffffff)))
+                        .text_color(rgb(theme::ON_ACCENT()))
+                        .hover(|s| s.bg(rgb(theme::ACCENT_HOVER())))
                 })
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     if this.model.resolve_save() {
@@ -2585,10 +2698,13 @@ impl Workbench {
                     .px_3()
                     .rounded_md()
                     .cursor_pointer()
-                    .bg(rgb(0x333333))
-                    .text_color(rgb(0xd0d0d0))
+                    .bg(rgb(theme::HOVER_STRONG()))
+                    .text_color(rgb(theme::TEXT()))
                     .text_size(px(12.))
-                    .hover(|s| s.bg(rgb(0x404040)).text_color(rgb(0xffffff)))
+                    .hover(|s| {
+                        s.bg(rgb(theme::HOVER_STRONG()))
+                            .text_color(rgb(theme::STRONG()))
+                    })
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         if this.model.resolve_discard() {
                             return this.finish_quit(window, cx);
@@ -2606,10 +2722,13 @@ impl Workbench {
                 .px_3()
                 .rounded_md()
                 .cursor_pointer()
-                .bg(rgb(0x282828))
+                .bg(rgb(theme::MENU_BG()))
                 .text_color(rgb(theme::TEXT_DIM()))
                 .text_size(px(12.))
-                .hover(|s| s.bg(rgb(0x363636)).text_color(rgb(0xffffff)))
+                .hover(|s| {
+                    s.bg(rgb(theme::HOVER_STRONG()))
+                        .text_color(rgb(theme::STRONG()))
+                })
                 .on_click(cx.listener(|this, _: &ClickEvent, _w, cx| {
                     this.model.resolve_cancel();
                     cx.notify();
@@ -2664,14 +2783,14 @@ impl Workbench {
                                         div()
                                             .text_size(px(14.))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(0xffffff))
+                                            .text_color(rgb(theme::STRONG()))
                                             .child(title),
                                     ),
                             )
                             .child(
                                 div()
                                     .text_size(px(13.))
-                                    .text_color(rgb(0xc0c0c0))
+                                    .text_color(rgb(theme::TEXT()))
                                     .child(SharedString::from(text)),
                             )
                             .child(
@@ -2703,8 +2822,8 @@ impl Workbench {
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .bg(rgb(theme::ACCENT()))
-                .text_color(rgb(0x1e1e1e))
-                .hover(|s| s.bg(rgb(0xffffff)))
+                .text_color(rgb(theme::ON_ACCENT()))
+                .hover(|s| s.bg(rgb(theme::ACCENT_HOVER())))
                 .on_click(cx.listener(|this, _: &ClickEvent, _w, cx| {
                     this.resolve_external_prompt(true, cx);
                 }))
@@ -2718,10 +2837,13 @@ impl Workbench {
                 .px_3()
                 .rounded_md()
                 .cursor_pointer()
-                .bg(rgb(0x282828))
+                .bg(rgb(theme::MENU_BG()))
                 .text_color(rgb(theme::TEXT_DIM()))
                 .text_size(px(12.))
-                .hover(|s| s.bg(rgb(0x363636)).text_color(rgb(0xffffff)))
+                .hover(|s| {
+                    s.bg(rgb(theme::HOVER_STRONG()))
+                        .text_color(rgb(theme::STRONG()))
+                })
                 .on_click(cx.listener(|this, _: &ClickEvent, _w, cx| {
                     this.resolve_external_prompt(false, cx);
                 }))
@@ -2772,14 +2894,14 @@ impl Workbench {
                                         div()
                                             .text_size(px(14.))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(0xffffff))
+                                            .text_color(rgb(theme::STRONG()))
                                             .child("Open External Website"),
                                     ),
                             )
                             .child(
                                 div()
                                     .text_size(px(13.))
-                                    .text_color(rgb(0xc0c0c0))
+                                    .text_color(rgb(theme::TEXT()))
                                     .child(SharedString::from(format!(
                                         "An extension wants to open an external link in your browser:\n\n{url}"
                                     ))),
@@ -2937,7 +3059,7 @@ impl Workbench {
                             .flex_none()
                             .h(px(LINE_HEIGHT))
                             .items_center()
-                            .when(is_active_line, |d| d.bg(rgba(0xffffff0a)))
+                            .when(is_active_line, |d| d.bg(rgba(theme::LINE_WASH())))
                             .child(
                                 div()
                                     .w(px(GUTTER_WIDTH))
@@ -3359,7 +3481,7 @@ impl Workbench {
             .border_t_1()
             .border_color(rgb(theme::BORDER()))
             .text_size(px(12.))
-            .text_color(rgb(theme::TEXT()))
+            .text_color(rgb(theme::STATUS_TEXT()))
             .child(
                 div()
                     .flex()
@@ -3386,7 +3508,7 @@ impl Workbench {
                             .text_color(rgb(if problems > 0 {
                                 0xe5534b
                             } else {
-                                theme::TEXT_DIM()
+                                theme::STATUS_DIM()
                             }))
                             .hover(|s| s.bg(rgb(theme::HOVER())))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -3398,7 +3520,7 @@ impl Workbench {
                                 if problems > 0 {
                                     0xe5534b
                                 } else {
-                                    theme::TEXT_DIM()
+                                    theme::STATUS_DIM()
                                 },
                             ))
                             .child(SharedString::from(problems.to_string())),
@@ -3408,7 +3530,7 @@ impl Workbench {
                             .id("status-commands")
                             .px_2()
                             .cursor_pointer()
-                            .text_color(rgb(theme::TEXT_DIM()))
+                            .text_color(rgb(theme::STATUS_DIM()))
                             .hover(|s| s.bg(rgb(theme::HOVER())).text_color(rgb(theme::TEXT())))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.apply_command(Command::CommandPalette, window, cx);
@@ -3698,7 +3820,8 @@ impl Workbench {
             .cursor_pointer()
             .text_size(px(12.))
             .when(on, |d| {
-                d.bg(rgb(theme::SELECTED())).text_color(rgb(0xffffff))
+                d.bg(rgb(theme::SELECTED()))
+                    .text_color(rgb(theme::STRONG()))
             })
             .when(!on, |d| {
                 d.text_color(rgb(theme::TEXT_DIM()))
@@ -4055,15 +4178,15 @@ impl Workbench {
             .when(enabled, |d| {
                 d.cursor_pointer()
                     .bg(rgb(theme::ACCENT()))
-                    .text_color(rgb(0x1e1e1e))
-                    .hover(|s| s.bg(rgb(0xffffff)))
+                    .text_color(rgb(theme::ON_ACCENT()))
+                    .hover(|s| s.bg(rgb(theme::ACCENT_HOVER())))
             })
             .when(!enabled, |d| {
                 d.cursor_default()
                     .border_1()
-                    .border_color(rgb(0x2f2f2f))
-                    .bg(rgb(0x202020))
-                    .text_color(rgb(0x5e5e5e))
+                    .border_color(rgb(theme::BORDER()))
+                    .bg(rgb(theme::SIDEBAR()))
+                    .text_color(rgb(theme::TEXT_DIM()))
                     .font_weight(FontWeight::NORMAL)
             })
             .child(label.into())
@@ -4170,7 +4293,7 @@ impl Workbench {
                                     .ml_1()
                                     .px(px(6.))
                                     .rounded_full()
-                                    .bg(rgb(0x2f2f2f))
+                                    .bg(rgb(theme::HOVER_STRONG()))
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(rgb(theme::TEXT_DIM()))
                                     .child(SharedString::from(total.to_string())),
@@ -4609,7 +4732,11 @@ impl Workbench {
                             .px_1()
                             .rounded_sm()
                             .text_size(px(10.))
-                            .bg(rgb(if head { 0x264f78 } else { 0x2f2f2f }))
+                            .bg(rgb(if head {
+                                0x264f78
+                            } else {
+                                theme::HOVER_STRONG()
+                            }))
                             .text_color(rgb(if head { 0xffffff } else { theme::TEXT_DIM() }))
                             .child(SharedString::from(name))
                             .into_any_element()
@@ -4864,7 +4991,7 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .px_4()
-                    .bg(rgb(0x1f2a38))
+                    .bg(rgb(theme::DIFF_HEAD_BG()))
                     .text_size(px(12.))
                     .text_color(rgb(0x7aa2d6))
                     .whitespace_nowrap()
@@ -4884,8 +5011,8 @@ impl Workbench {
                 }
                 shown += 1;
                 let (bg, marker, mcolor) = match l.kind {
-                    git::LineKind::Add => (Some(0x1d3326), "+", 0x81b88b),
-                    git::LineKind::Del => (Some(0x3a1f22), "−", 0xc74e39),
+                    git::LineKind::Add => (Some(theme::DIFF_ADD_BG()), "+", 0x81b88b),
+                    git::LineKind::Del => (Some(theme::DIFF_DEL_BG()), "−", 0xc74e39),
                     git::LineKind::Context => (None, " ", theme::TEXT_DIM()),
                     git::LineKind::NoNewline => (None, " ", theme::TEXT_DIM()),
                 };
@@ -5001,7 +5128,8 @@ impl Workbench {
                 .text_size(px(13.))
                 .cursor_pointer()
                 .when(i == p.selected, |d| {
-                    d.bg(rgb(theme::SELECTED())).text_color(rgb(0xffffff))
+                    d.bg(rgb(theme::SELECTED()))
+                        .text_color(rgb(theme::STRONG()))
                 })
                 .hover(|s| s.bg(rgb(theme::HOVER())))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {

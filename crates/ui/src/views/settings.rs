@@ -24,7 +24,7 @@ impl Workbench {
             .max_w(px(820.))
             .py(px(14.))
             .border_b_1()
-            .border_color(rgb(0x363636))
+            .border_color(rgb(theme::BORDER()))
             .child(
                 div()
                     .flex()
@@ -36,14 +36,14 @@ impl Workbench {
                         div()
                             .text_size(px(14.))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(0xe8e8e8))
+                            .text_color(rgb(theme::STRONG()))
                             .child(title),
                     )
                     .child(
                         div()
                             .text_size(px(12.5))
                             .line_height(px(18.))
-                            .text_color(rgb(0xa8a8a8))
+                            .text_color(rgb(theme::TEXT_DIM()))
                             .child(hint.into()),
                     ),
             )
@@ -74,7 +74,7 @@ impl Workbench {
                     .rounded_md()
                     .bg(rgb(theme::MENU_BG()))
                     .border_1()
-                    .border_color(rgb(0x4a4a4a))
+                    .border_color(rgb(theme::BORDER()))
                     .shadow_lg()
                     .occlude()
                     .children(
@@ -92,7 +92,11 @@ impl Workbench {
                                     .rounded_sm()
                                     .text_size(px(12.5))
                                     .cursor_pointer()
-                                    .text_color(rgb(if on { 0xffffff } else { theme::TEXT() }))
+                                    .text_color(rgb(if on {
+                                        theme::STRONG()
+                                    } else {
+                                        theme::TEXT()
+                                    }))
                                     .when(on, |d| {
                                         d.font_weight(FontWeight::MEDIUM).bg(rgb(theme::SELECTED()))
                                     })
@@ -134,13 +138,13 @@ impl Workbench {
                     .h(px(30.))
                     .px_3()
                     .rounded_md()
-                    .bg(rgb(0x2b2b2b))
+                    .bg(rgb(theme::MENU_BG()))
                     .border_1()
                     .border_color(rgb(if open { 0x6a6a6a } else { 0x3c3c3c }))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0x333333)))
+                    .hover(|s| s.bg(rgb(theme::HOVER_STRONG())))
                     .text_size(px(12.5))
-                    .text_color(rgb(0xe8e8e8))
+                    .text_color(rgb(theme::STRONG()))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| {
                         this.model.dropdown_open = if this.model.dropdown_open == Some(id) {
                             None
@@ -363,7 +367,7 @@ impl Workbench {
             .max_w(px(820.))
             .py(px(14.))
             .border_b_1()
-            .border_color(rgb(0x363636))
+            .border_color(rgb(theme::BORDER()))
             .child(avatar)
             .child(
                 div()
@@ -385,7 +389,7 @@ impl Workbench {
                             .items_center()
                             .gap_2()
                             .text_size(px(12.5))
-                            .text_color(rgb(0xa8a8a8))
+                            .text_color(rgb(theme::TEXT_DIM()))
                             .child(
                                 div()
                                     .flex_none()
@@ -412,7 +416,7 @@ impl Workbench {
             .gap(px(2.))
             .p(px(3.))
             .rounded_full()
-            .bg(rgb(0x2b2b2b))
+            .bg(rgb(theme::MENU_BG()))
             .children(
                 options
                     .into_iter()
@@ -429,7 +433,7 @@ impl Workbench {
                             .cursor_pointer()
                             .when(on, |d| {
                                 d.bg(rgb(theme::ACCENT()))
-                                    .text_color(rgb(0x1e1e1e))
+                                    .text_color(rgb(theme::ON_ACCENT()))
                                     .font_weight(FontWeight::MEDIUM)
                             })
                             .when(!on, |d| {
@@ -467,12 +471,11 @@ impl Workbench {
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.apply_command(command, window, cx);
             }))
-            .child(
-                div()
-                    .size(px(18.))
-                    .rounded_full()
-                    .bg(rgb(if on { 0x1e1e1e } else { 0xb0b0b0 })),
-            )
+            .child(div().size(px(18.)).rounded_full().bg(rgb(if on {
+                theme::ON_ACCENT()
+            } else {
+                0xb0b0b0
+            })))
             .into_any_element()
     }
 
@@ -486,7 +489,7 @@ impl Workbench {
                 .pt_8()
                 .pb_2()
                 .border_b_1()
-                .border_color(rgb(0x4a4a4a))
+                .border_color(rgb(theme::BORDER()))
                 .text_size(px(12.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(rgb(0xf2f2f2))

@@ -165,11 +165,14 @@ impl Workbench {
             .rounded_md()
             .cursor_pointer()
             .border_1()
-            .border_color(rgb(0x4a4a4a))
-            .bg(rgb(0x2a2a2a))
+            .border_color(rgb(theme::BORDER()))
+            .bg(rgb(theme::MENU_BG()))
             .text_size(px(12.))
-            .text_color(rgb(0xe6e6e6))
-            .hover(|s| s.bg(rgb(0x363636)).border_color(rgb(0x6a6a6a)))
+            .text_color(rgb(theme::STRONG()))
+            .hover(|s| {
+                s.bg(rgb(theme::HOVER_STRONG()))
+                    .border_color(rgb(theme::BORDER()))
+            })
             .child(label)
     }
 

@@ -107,3 +107,11 @@ Probe note: bundlers (`__toESM`) copy only own keys of the `vscode` module, so u
 | `workspace.workspaceFolders`, `workspace.fs.readFile/writeFile/stat` | same |
 | `window.showInformationMessage/showErrorMessage`, `createOutputChannel` | same (messages are forwarded to the IDE as notifications) |
 | `Disposable`, `Uri.file` | same |
+
+## Registry-only namespaces (2026-12-06)
+
+`extension-host/src/namespaces.mjs` lets extensions that contribute debug, tasks, tests, authentication, language model tools, notebooks, comments and chat activate. Registration returns a Disposable and event members are real emitters, but the IDE never calls anything registered there, and calls that need a backend (`debug.startDebugging`, `tasks.executeTask`, signing in, language model calls) reject or stay `UnsupportedCapability`. Also registry-only: `window.registerCustomEditorProvider`, `registerFileDecorationProvider`, `registerTerminalProfileProvider`, `workspace.registerNotebookSerializer`.
+
+Built-in workbench command ids under `testing.`, `workbench.action.`, `workbench.view.`, `editor.action.`, `notebook.`, `terminal.`, `breadcrumbs.`, `list.` and `search.action.` resolve to nothing instead of throwing.
+
+Measuring: `node scripts/compat-store-list.mjs --out=list.txt` builds a list of the most downloaded Open VSX extensions per category, `node scripts/compat-report.mjs --list=list.txt` activates each one (declared `extensionDependencies` are loaded first), and `NANTI_THEME_SWEEP_DIR=<work dir> cargo test -p ui --lib sweep_unpacked` loads every colour theme in the unpacked extensions.

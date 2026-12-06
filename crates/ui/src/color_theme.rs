@@ -7,8 +7,7 @@ use crate::extensions::Extension;
 use crate::icon_theme::ThemeEntry;
 use crate::theme::Palette;
 
-/// Dark colour themes that installed extensions contribute (`contributes.themes`).
-/// Light themes are left out: parts of the interface put dark text on the accent colour.
+/// Colour themes that installed extensions contribute (`contributes.themes`), dark and light.
 pub fn discover(extensions: &[Extension]) -> Vec<ThemeEntry> {
     let mut out = Vec::new();
     for ext in extensions {
@@ -34,12 +33,6 @@ pub fn discover(extensions: &[Extension]) -> Vec<ThemeEntry> {
             let (Some(label), Some(rel)) = (t["label"].as_str(), t["path"].as_str()) else {
                 continue;
             };
-            if !matches!(
-                t["uiTheme"].as_str().unwrap_or("vs-dark"),
-                "vs-dark" | "hc-black"
-            ) {
-                continue;
-            }
             out.push(ThemeEntry {
                 key: format!("{folder}/{}", rel.trim_start_matches("./")),
                 label: localized(label, nls.as_ref()),
@@ -283,7 +276,9 @@ pub fn load(json: &Path) -> Result<Palette, String> {
     let base = Palette::DARK;
     let color = |key: &str| src.colors.get(key).and_then(|c| parse_color(c));
     let bg = color("editor.background").map_or(base.editor, |(c, _)| c);
-    let fg = color("editor.foreground").map_or(base.text, |(c, _)| c);
+    let light = crate::theme::luminance(bg) > 0.5;
+    let fg =
+        color("editor.foreground").map_or(if light { 0x333333 } else { base.text }, |(c, _)| c);
     // A colour with transparency is shown over the editor background.
     let opaque = |key: &str, over: u32| color(key).map(|(c, a)| mix(over, c, f32::from(a) / 255.0));
     let first = |keys: &[&str], over: u32| keys.iter().find_map(|k| opaque(k, over));
@@ -295,7 +290,11 @@ pub fn load(json: &Path) -> Result<Palette, String> {
     let tab_bar = opaque("editorGroupHeader.tabsBackground", bg).unwrap_or(activity_bar);
     let text_dim = opaque("descriptionForeground", bg).unwrap_or_else(|| mix(fg, bg, 0.45));
 
-    let mut tokens = base.tokens;
+    let mut tokens = if light {
+        Palette::LIGHT_TOKENS
+    } else {
+        base.tokens
+    };
     for (i, scopes) in TOKEN_SCOPES.iter().enumerate() {
         if let Some(c) = scopes.iter().find_map(|s| resolve(&src.rules, s)) {
             tokens[i] = c;
@@ -324,7 +323,11 @@ pub fn load(json: &Path) -> Result<Palette, String> {
         text: fg,
         text_dim,
         icon: opaque("icon.foreground", bg).unwrap_or_else(|| mix(fg, bg, 0.15)),
-        accent: base.accent,
+        accent: if light {
+            Palette::LIGHT_ACCENT
+        } else {
+            base.accent
+        },
         line_number: opaque("editorLineNumber.foreground", bg).unwrap_or(text_dim),
         line_number_active: opaque("editorLineNumber.activeForeground", bg).unwrap_or(fg),
         hover: opaque("list.hoverBackground", bg).unwrap_or_else(|| mix(bg, fg, 0.06)),
@@ -460,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn only_dark_themes_are_offered() {
+    fn dark_and_light_themes_are_offered() {
         let t = dir("discover");
         let ext_dir = t.0.join("pub.colors-1.0.0");
         std::fs::create_dir_all(&ext_dir).unwrap();
@@ -488,10 +491,42 @@ mod tests {
         let found = discover(&[ext]);
         assert_eq!(
             found.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(),
-            ["Night", "Contrast"]
+            ["Night", "Day", "Contrast"]
         );
         assert_eq!(found[0].key, "pub.colors-1.0.0/themes/night.json");
         assert_eq!(found[0].json, ext_dir.join("themes/night.json"));
+    }
+
+    #[test]
+    fn a_light_theme_gets_dark_text_helpers_and_light_syntax_colours() {
+        let t = dir("light");
+        let file = t.0.join("day.json");
+        std::fs::write(
+            &file,
+            r##"{"colors": {"editor.background": "#ffffff", "editor.foreground": "#333333"},
+                "tokenColors": [{"scope": "comment", "settings": {"foreground": "#999999"}}]}"##,
+        )
+        .unwrap();
+        let p = load(&file).unwrap();
+        assert_eq!(p.accent, Palette::LIGHT_ACCENT);
+        assert_eq!(p.tokens[2], 0x999999, "the theme's own rule wins");
+        assert_eq!(
+            p.tokens[1],
+            Palette::LIGHT_TOKENS[1],
+            "a missing rule gets a light colour"
+        );
+        crate::theme::set(p);
+        assert!(crate::theme::is_light());
+        assert_eq!(crate::theme::STRONG(), 0x111111);
+        assert_eq!(
+            crate::theme::ON_ACCENT(),
+            0xffffff,
+            "white on the dark accent"
+        );
+        crate::theme::set(Palette::DARK);
+        assert!(!crate::theme::is_light());
+        assert_eq!(crate::theme::STRONG(), 0xffffff);
+        assert_eq!(crate::theme::ON_ACCENT(), 0x1e1e1e);
     }
 
     // Reads a real theme file; needs NANTI_TEST_COLOR_THEME_JSON to point at it.
@@ -525,18 +560,6 @@ mod tests {
         assert_eq!(v["a"].as_array().unwrap().len(), 2);
     }
 
-    fn luminance(c: u32) -> f32 {
-        let ch = |shift: u32| {
-            let v = ((c >> shift) & 0xff) as f32 / 255.0;
-            if v <= 0.03928 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
-    }
-
     // Loads every theme of every extension unpacked under NANTI_THEME_SWEEP_DIR (`<id>/extension`).
     #[test]
     fn sweep_unpacked_extensions() {
@@ -568,7 +591,10 @@ mod tests {
                 match load(&dir.join(rel.trim_start_matches("./"))) {
                     Ok(p) => {
                         loaded += 1;
-                        let (a, b) = (luminance(p.text), luminance(p.editor));
+                        let (a, b) = (
+                            crate::theme::luminance(p.text),
+                            crate::theme::luminance(p.editor),
+                        );
                         let (hi, lo) = (a.max(b), a.min(b));
                         if (hi + 0.05) / (lo + 0.05) < 3.0 {
                             flat.push(name);

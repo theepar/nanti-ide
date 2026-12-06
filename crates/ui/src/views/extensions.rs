@@ -91,7 +91,7 @@ pub(crate) fn readme_blocks(text: &str) -> Vec<AnyElement> {
             out.push(
                 div()
                     .px_2()
-                    .bg(rgb(0x1e1e1e))
+                    .bg(rgb(theme::EDITOR()))
                     .font_family(crate::FONT_FAMILY)
                     .text_size(px(12.))
                     .whitespace_nowrap()
@@ -155,7 +155,7 @@ pub(crate) fn readme_blocks(text: &str) -> Vec<AnyElement> {
             out.push(
                 div()
                     .text_size(px(13.))
-                    .text_color(rgb(0xcfcfcf))
+                    .text_color(rgb(theme::TEXT()))
                     .child(SharedString::from(t.to_owned()))
                     .into_any_element(),
             );
@@ -189,7 +189,7 @@ impl Workbench {
                 .justify_center()
                 .size(px(size))
                 .rounded_md()
-                .bg(rgb(0x2d2d2d))
+                .bg(rgb(theme::MENU_BG()))
                 .text_size(px(size * 0.45))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(theme::TEXT_DIM()))
@@ -218,7 +218,7 @@ impl Workbench {
             .cursor_pointer()
             .border_1()
             .border_color(rgb(if danger { 0x7a3a3a } else { 0x5a5a5a }))
-            .bg(rgb(0x2a2a2a))
+            .bg(rgb(theme::MENU_BG()))
             .text_size(px(13.))
             .text_color(rgb(if danger { 0xf0a8a0 } else { 0xe6e6e6 }))
             .hover(|s| s.bg(rgb(if danger { 0x4a2222 } else { 0x3a3a3a })))
@@ -275,7 +275,7 @@ impl Workbench {
                             .flex()
                             .flex_col()
                             .rounded_md()
-                            .bg(rgb(0x202020))
+                            .bg(rgb(theme::SIDEBAR()))
                             .border_1()
                             .border_color(rgb(theme::BORDER()))
                             .children(g.items.iter().take(SHOWN).map(|item| {
@@ -283,7 +283,7 @@ impl Workbench {
                                     .px_3()
                                     .py(px(3.))
                                     .text_size(px(12.))
-                                    .text_color(rgb(0xd0d0d0))
+                                    .text_color(rgb(theme::TEXT()))
                                     .child(SharedString::from(item.clone()))
                             }))
                             .children((more > 0).then(|| {
@@ -383,7 +383,7 @@ impl Workbench {
                         .flex()
                         .flex_col()
                         .rounded_md()
-                        .bg(rgb(0x202020))
+                        .bg(rgb(theme::SIDEBAR()))
                         .border_1()
                         .border_color(rgb(theme::BORDER()))
                         .children(rows),
@@ -441,8 +441,8 @@ impl Workbench {
                         .px_3()
                         .rounded_md()
                         .border_1()
-                        .border_color(rgb(0x3f6b49))
-                        .bg(rgb(0x1f2f24))
+                        .border_color(rgb(theme::mix(theme::EDITOR(), 0x2ea043, 0.4)))
+                        .bg(rgb(theme::DIFF_ADD_BG()))
                         .text_size(px(13.))
                         .text_color(rgb(0x8fd19e))
                         .child("Installed"),
@@ -501,10 +501,10 @@ impl Workbench {
                     .rounded_md()
                     .cursor_pointer()
                     .bg(rgb(theme::ACCENT()))
-                    .text_color(rgb(0x1e1e1e))
+                    .text_color(rgb(theme::ON_ACCENT()))
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
-                    .hover(|s| s.bg(rgb(0xffffff)))
+                    .hover(|s| s.bg(rgb(theme::ACCENT_HOVER())))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| {
                         this.model.install_from_marketplace(&url);
                         cx.notify();
@@ -538,7 +538,7 @@ impl Workbench {
             .w(px(260.))
             .p_4()
             .rounded_lg()
-            .bg(rgb(0x202020))
+            .bg(rgb(theme::SIDEBAR()))
             .border_1()
             .border_color(rgb(theme::BORDER()))
             .child(
@@ -614,14 +614,18 @@ impl Workbench {
                         .cursor_pointer()
                         .text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(if active { 0xffffff } else { theme::TEXT_DIM() }))
+                        .text_color(rgb(if active {
+                            theme::STRONG()
+                        } else {
+                            theme::TEXT_DIM()
+                        }))
                         .border_b_2()
                         .border_color(if active {
                             rgb(theme::ACCENT())
                         } else {
                             rgb(theme::EDITOR())
                         })
-                        .hover(|s| s.text_color(rgb(0xffffff)))
+                        .hover(|s| s.text_color(rgb(theme::STRONG())))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| {
                             this.model.ext_detail_tab = tab;
                             cx.notify();
@@ -693,7 +697,7 @@ impl Workbench {
                             .child(
                                 div()
                                     .text_size(px(14.))
-                                    .text_color(rgb(0xcfcfcf))
+                                    .text_color(rgb(theme::TEXT()))
                                     .child(SharedString::from(d.description.clone())),
                             )
                             .child(div().pt_2().flex().child(action)),
@@ -807,7 +811,7 @@ impl Workbench {
                             } else {
                                 Self::flat_button(("mkt-install-btn", i), "Install")
                                     .flex_none()
-                                    .bg(rgb(0x2f2f2f))
+                                    .bg(rgb(theme::HOVER_STRONG()))
                                     .text_color(rgb(theme::TEXT()))
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| {
                                         cx.stop_propagation();
@@ -1025,7 +1029,7 @@ impl Workbench {
                                         .whitespace_nowrap()
                                         .overflow_hidden()
                                         .text_size(px(11.))
-                                        .text_color(rgb(0xb0b0b0))
+                                        .text_color(rgb(theme::TEXT_DIM()))
                                         .child(SharedString::from(x.publisher.clone())),
                                 ),
                         )

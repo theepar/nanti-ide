@@ -213,7 +213,7 @@ impl Render for CommitTip {
             .py(px(6.))
             .bg(rgb(theme::MENU_BG()))
             .border_1()
-            .border_color(rgb(0x454545))
+            .border_color(rgb(theme::BORDER()))
             .rounded_md()
             .shadow_lg()
             .text_size(px(13.))
@@ -342,7 +342,7 @@ impl Render for CommitTip {
                 .gap_2()
                 .pt(px(4.))
                 .border_t_1()
-                .border_color(rgb(0x3a3a3a))
+                .border_color(rgb(theme::BORDER()))
                 .child(
                     Self::link_button("commit-tip-copy", "copy", short).on_click(cx.listener(
                         move |_this, _: &ClickEvent, _w, cx| {

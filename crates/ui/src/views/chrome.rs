@@ -45,7 +45,7 @@ impl Workbench {
                     .h_full()
                     .pl_3()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(assets::logo_mark(14., 0xffffff)),
+                    .child(assets::logo_mark(14., theme::STRONG())),
             )
             .children(MenuKind::ALL.into_iter().enumerate().map(|(i, k)| {
                 div()
@@ -59,12 +59,12 @@ impl Workbench {
                     .rounded_sm()
                     .cursor_pointer()
                     .text_color(rgb(if open == Some(k) {
-                        0xffffff
+                        theme::STRONG()
                     } else {
                         theme::TEXT()
                     }))
                     .when(open == Some(k), |d| d.bg(rgb(theme::SELECTED())))
-                    .hover(|s| s.bg(rgb(theme::HOVER())).text_color(rgb(0xffffff)))
+                    .hover(|s| s.bg(rgb(theme::HOVER())).text_color(rgb(theme::STRONG())))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| {
                         if this.model.menu_open == Some(k) {
                             this.model.close_menus();
@@ -144,7 +144,10 @@ impl Workbench {
                     .rounded_sm()
                     .text_size(px(12.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(theme::HOVER_STRONG())).text_color(rgb(0xffffff)))
+                    .hover(|s| {
+                        s.bg(rgb(theme::HOVER_STRONG()))
+                            .text_color(rgb(theme::STRONG()))
+                    })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.model.close_menus();
                         this.apply_command(c, window, cx);
@@ -288,12 +291,12 @@ impl Workbench {
             .items_center()
             .gap_1()
             .font_family("Segoe UI")
-            .child(div().mb_3().child(assets::logo_mark(72., 0xffffff)))
+            .child(div().mb_3().child(assets::logo_mark(72., theme::STRONG())))
             .child(
                 div()
                     .text_size(px(32.))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(0xffffff))
+                    .text_color(rgb(theme::STRONG()))
                     .child("nanti"),
             )
             .child(
