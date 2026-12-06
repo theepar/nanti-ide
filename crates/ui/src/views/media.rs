@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, ObjectFit, SharedString, div,
-    prelude::*, px, rgb,
+    AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, ObjectFit, SharedString, Window,
+    div, prelude::*, px, rgb,
 };
 
 use crate::Workbench;
@@ -27,6 +27,47 @@ pub(crate) fn size_label(bytes: u64) -> String {
 }
 
 impl Workbench {
+    /// Shows the playback view over the editor area while a PDF, video or audio tab is active, and hides it otherwise.
+    /// When the view cannot be created the card with "Open with default app" stays visible.
+    pub(crate) fn sync_media_webview(&mut self, overlay_open: bool, window: &Window) {
+        let wanted = !overlay_open
+            && !(self.model.layout.panel && self.model.layout.panel_maximized)
+            && matches!(
+                self.model.active().map(|t| &t.content),
+                Some(crate::model::TabContent::Media(k)) if *k != MediaKind::Image
+            );
+        let target = wanted
+            .then(|| self.webview_bounds.get())
+            .flatten()
+            .zip(self.model.active().map(|t| t.path.clone()));
+        let Some((bounds, path)) = target else {
+            if let Some(m) = self.media.as_mut() {
+                m.hide();
+            }
+            return;
+        };
+        if self.media.is_none() && !self.media_failed {
+            match crate::media_webview::MediaWebview::new(window) {
+                Ok(m) => self.media = Some(m),
+                Err(e) => {
+                    eprintln!("media view unavailable: {e}");
+                    self.media_failed = true;
+                }
+            }
+        }
+        if let Some(m) = self.media.as_mut() {
+            m.show(
+                &path,
+                (
+                    f32::from(bounds.origin.x) as i32,
+                    f32::from(bounds.origin.y) as i32,
+                    f32::from(bounds.size.width) as i32,
+                    f32::from(bounds.size.height) as i32,
+                ),
+            );
+        }
+    }
+
     pub(crate) fn media_view(
         &self,
         kind: MediaKind,

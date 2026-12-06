@@ -27,6 +27,7 @@ pub mod language_host;
 pub mod launch;
 pub mod layout;
 pub mod lsp;
+pub mod media_webview;
 pub mod menu;
 pub mod model;
 mod ops;
@@ -639,6 +640,8 @@ pub struct Workbench {
     layout_saved: Layout,
     webview_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     webview_applied: Option<(i32, i32, i32, i32)>,
+    media: Option<media_webview::MediaWebview>,
+    media_failed: bool,
     commit_card: Option<views::commit_tip::CardAnchor>,
     hover: views::hover::HoverState,
     completion: views::completion::CompletionState,
@@ -697,6 +700,8 @@ impl Workbench {
             layout_saved: Layout::default(),
             webview_bounds: Rc::new(Cell::new(None)),
             webview_applied: Some((-1, -1, 0, 0)),
+            media: None,
+            media_failed: false,
             commit_card: None,
             hover: views::hover::HoverState::default(),
             completion: views::completion::CompletionState::default(),
@@ -3064,7 +3069,29 @@ impl Workbench {
                 .child(SharedString::from(reason.clone())),
             Some(TabContent::Media(kind)) => {
                 let path = self.model.active().map(|t| t.path.clone());
-                base.child(self.media_view(*kind, path.unwrap_or_default(), cx))
+                let card = base.child(self.media_view(*kind, path.unwrap_or_default(), cx));
+                if *kind == model::MediaKind::Image {
+                    card
+                } else {
+                    let slot = self.webview_bounds.clone();
+                    let entity = cx.entity();
+                    card.child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, (), _window, cx| {
+                                if slot.get() != Some(bounds) {
+                                    slot.set(Some(bounds));
+                                    let entity = entity.clone();
+                                    cx.defer(move |cx| entity.update(cx, |_, cx| cx.notify()));
+                                }
+                            },
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                }
             }
             Some(TabContent::Webview) => {
                 let slot = self.webview_bounds.clone();
@@ -5717,6 +5744,7 @@ impl Render for Workbench {
             }
             self.webview_applied = webview_target;
         }
+        self.sync_media_webview(overlay_open, window);
         if window.focused(cx).is_none() {
             window.focus(&self.root_focus);
         }
