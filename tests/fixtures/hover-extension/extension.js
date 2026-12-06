@@ -1,4 +1,5 @@
-// Answers every hover on a word with a heading, a paragraph and a code block, so the hover card has something to show.
+// Answers every hover on a word with a heading, a paragraph and a code block, and offers a few crate names as
+// completions, so the hover card and the completion popup have something to show.
 const vscode = require("vscode");
 
 exports.activate = (context) => {
@@ -15,6 +16,27 @@ exports.activate = (context) => {
           ],
           range,
         );
+      },
+    }),
+  );
+  context.subscriptions.push(
+    vscode.languages.registerCompletionItemProvider("toml", {
+      provideCompletionItems(document, position) {
+        const crates = [
+          ["serde", "Serialization framework", "1.0"],
+          ["serde_json", "JSON support for serde", "1.0"],
+          ["tokio", "Async runtime", "1"],
+          ["toml_edit", "Format-preserving TOML editor", "0.22"],
+        ];
+        const items = crates.map(([name, detail, version], i) => {
+          const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Module);
+          item.detail = detail;
+          item.documentation = new vscode.MarkdownString(`**${name}** on crates.io`);
+          item.insertText = new vscode.SnippetString(`${name} = "\${1:${version}}"`);
+          item.sortText = String(i).padStart(2, "0");
+          return item;
+        });
+        return new vscode.CompletionList(items, false);
       },
     }),
   );

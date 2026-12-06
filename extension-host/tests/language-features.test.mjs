@@ -73,3 +73,53 @@ test("providers for another language, and a provider that throws, are skipped", 
   });
   assert.deepEqual(answer.contents, ["```ts\nx\n```"]);
 });
+
+test("snippets expand to plain text with the cursor on $0 or the first tabstop", async () => {
+  const { expandSnippet } = await import("../src/language-features.mjs");
+  assert.deepEqual(expandSnippet("fn ${1:name}(${2:args}) {\n\t$0\n}"), { text: "fn name(args) {\n\t\n}", cursor: 17 });
+  assert.deepEqual(expandSnippet("println!(\"$1\");"), { text: 'println!("");', cursor: 10 });
+  assert.deepEqual(expandSnippet("a\\$b ${1|x,y|} ${TM_FILENAME} $TM_FILENAME}"), { text: "a$b x  }", cursor: 4 });
+  assert.deepEqual(expandSnippet("plain"), { text: "plain", cursor: 5 });
+});
+
+test("completion providers answer with plain items; trigger characters reach the provider that asked for them", async () => {
+  const dir = hoverExtension(
+    "cm",
+    ["onLanguage:toml"],
+    `ctx.subscriptions.push(vscode.languages.registerCompletionItemProvider("toml", {
+       provideCompletionItems(doc, pos, token, context) {
+         const item = new vscode.CompletionItem("serde", vscode.CompletionItemKind.Module);
+         item.detail = "crate";
+         item.documentation = new vscode.MarkdownString("**serde** docs");
+         item.insertText = new vscode.SnippetString("serde = \\"\${1:1}\\"$0");
+         item.range = new vscode.Range(pos.line, 0, pos.line, pos.character);
+         item.sortText = "a";
+         const plain = { label: { label: "tokio", description: "async" }, insertText: "tokio" };
+         const list = new vscode.CompletionList([item, plain], context.triggerKind === 1);
+         return list;
+       },
+     }, "."));`,
+  );
+  const host = createHost();
+  await host.handle(req(1, "initialize", { workspaceFolders: [dir] }));
+  await host.handle(req(2, "extension.load", { path: dir }));
+  const uri = "file:///C:/w/Cargo.toml";
+  await host.handle(req(3, "workspace.didOpenTextDocument", { uri, languageId: "toml", version: 1, text: "se\n" }));
+  const answer = await waitFor(async () => {
+    const r = await host.handle(req(4, "language.complete", { uri, line: 0, character: 2 }));
+    return r.result?.items.length ? r.result : null;
+  });
+  assert.equal(answer.incomplete, false);
+  assert.equal(answer.items.length, 2);
+  const [serde, tokio] = answer.items;
+  assert.equal(serde.label, "serde");
+  assert.equal(serde.kind, 8);
+  assert.equal(serde.insertText, 'serde = "1"');
+  assert.equal(serde.cursor, 11);
+  assert.equal(serde.documentation, "**serde** docs");
+  assert.deepEqual(serde.range, { start: { line: 0, character: 0 }, end: { line: 0, character: 2 } });
+  assert.equal(tokio.label, "tokio");
+  assert.equal(tokio.detail, "async");
+  const triggered = await host.handle(req(5, "language.complete", { uri, line: 0, character: 2, triggerCharacter: "." }));
+  assert.equal(triggered.result.incomplete, true);
+});

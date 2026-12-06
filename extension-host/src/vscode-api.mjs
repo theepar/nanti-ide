@@ -981,8 +981,8 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     },
   };
   for (const kind of LANGUAGE_PROVIDER_KINDS) {
-    languages[`register${kind}Provider`] = (selector, provider) => {
-      const entry = { kind, selector, provider };
+    languages[`register${kind}Provider`] = (selector, provider, ...triggerCharacters) => {
+      const entry = { kind, selector, provider, triggerCharacters: triggerCharacters.flat() };
       providers.language.push(entry);
       return new Disposable(() => providers.language.splice(providers.language.indexOf(entry) >>> 0, 1));
     };
@@ -1040,6 +1040,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     documents: state.documents,
     Position: types.Position,
     CancellationTokenSource: impl.CancellationTokenSource,
+    types,
     Uri,
     globToRegExp,
   });

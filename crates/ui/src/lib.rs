@@ -641,6 +641,7 @@ pub struct Workbench {
     webview_applied: Option<(i32, i32, i32, i32)>,
     commit_card: Option<views::commit_tip::CardAnchor>,
     hover: views::hover::HoverState,
+    completion: views::completion::CompletionState,
     icon_theme_cache: RefCell<Option<(String, Option<Rc<icon_theme::IconTheme>>)>>,
     tabs_revealed: Cell<(Option<usize>, usize, bool)>,
     commit_tip: Option<gpui::Entity<views::commit_tip::CommitTip>>,
@@ -698,6 +699,7 @@ impl Workbench {
             webview_applied: Some((-1, -1, 0, 0)),
             commit_card: None,
             hover: views::hover::HoverState::default(),
+            completion: views::completion::CompletionState::default(),
             icon_theme_cache: RefCell::new(None),
             tabs_revealed: Cell::new((None, 0, false)),
             commit_tip: None,
@@ -888,6 +890,7 @@ impl Workbench {
         use crate::model::DocSyncEvent;
         if matches!(ev, DocSyncEvent::Reset) {
             self.hover = views::hover::HoverState::default();
+            self.completion = views::completion::CompletionState::default();
             return;
         }
         if self.hover.host.is_none() && matches!(ev, DocSyncEvent::Open { .. }) {
@@ -1045,6 +1048,7 @@ impl Workbench {
                 }
             }
         }
+        changed |= self.pump_completion();
         for ev in self.lsp.pump() {
             match ev {
                 crate::lsp::LspEvent::Diagnostics { path, items } => {
@@ -1785,6 +1789,15 @@ impl Workbench {
             return cx.notify();
         }
 
+        if self.completion.is_open() && self.completion_key(key, m) {
+            cx.stop_propagation();
+            return cx.notify();
+        }
+        if key == "space" && m.control && !m.alt && !m.shift {
+            self.completion_invoke();
+            cx.stop_propagation();
+            return;
+        }
         if key == "f2" && !m.control && !m.alt {
             return self.run_and_stop(Command::RenameItem, window, cx);
         }
@@ -1910,6 +1923,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.focus_editor(window);
+        self.completion_close();
         if self.model.prompt.is_some() {
             return;
         }
@@ -5815,6 +5829,7 @@ impl Render for Workbench {
             .children(menus)
             .children(self.commit_card_overlay(window, cx))
             .children(self.hover_overlay(window))
+            .children(self.completion_overlay(window, cx))
             .children(palette)
             .children(self.prompt_modal_overlay(cx))
     }

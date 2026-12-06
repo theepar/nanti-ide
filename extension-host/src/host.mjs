@@ -163,6 +163,10 @@ export function createHost({ notify = () => {} } = {}) {
       if (synced?.languageId) activateByEvent(`onLanguage:${synced.languageId}`);
       return synced;
     },
+    "language.complete": (params) => {
+      if (!vscodeApi) throw new Error("host not initialized");
+      return vscodeApi.languageFeatures.complete(params);
+    },
     "language.providers": () => (vscodeApi?.providerSummary() ?? []),
     "language.hover": (params) => {
       if (!vscodeApi) throw new Error("host not initialized");

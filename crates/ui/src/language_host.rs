@@ -1,4 +1,4 @@
-//! A second extension host that only serves language features (hover for now) from the installed extensions,
+//! A second extension host that only serves language features (hover and completion) from the installed extensions,
 //! apart from the host that runs the chat panel, so a slow language server never stalls the panel.
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -35,13 +35,80 @@ pub enum LangCommand {
         line: usize,
         character: usize,
     },
+    Complete {
+        id: u64,
+        uri: String,
+        line: usize,
+        character: usize,
+        trigger: Option<String>,
+    },
     Shutdown,
+}
+
+/// A (line, UTF-16 column) span of a document.
+pub type LangRange = ((usize, usize), (usize, usize));
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompletionItem {
+    pub label: String,
+    pub kind: u32,
+    pub detail: String,
+    pub documentation: String,
+    pub insert_text: String,
+    /// Where the cursor lands inside `insert_text`, in UTF-16 units.
+    pub cursor: Option<usize>,
+    pub filter_text: String,
+    pub sort_text: String,
+    pub range: Option<LangRange>,
+    pub additional: Vec<(LangRange, String)>,
+    pub preselect: bool,
+    pub deprecated: bool,
 }
 
 #[derive(Debug)]
 pub enum LangEvent {
     /// Markdown blocks from every provider that answered; empty when nobody had anything to say.
     Hover { id: u64, contents: Vec<String> },
+    Completions {
+        id: u64,
+        items: Vec<CompletionItem>,
+        incomplete: bool,
+    },
+}
+
+fn parse_range(v: &Value) -> Option<LangRange> {
+    let n = |p: &str, k: &str| v[p][k].as_u64().map(|x| x as usize);
+    Some((
+        (n("start", "line")?, n("start", "character")?),
+        (n("end", "line")?, n("end", "character")?),
+    ))
+}
+
+fn parse_item(v: &Value) -> Option<CompletionItem> {
+    let text = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+    Some(CompletionItem {
+        label: v["label"].as_str()?.to_owned(),
+        kind: v["kind"].as_u64().unwrap_or(0) as u32,
+        detail: text("detail"),
+        documentation: text("documentation"),
+        insert_text: text("insertText"),
+        cursor: v["cursor"].as_u64().map(|c| c as usize),
+        filter_text: text("filterText"),
+        sort_text: text("sortText"),
+        range: parse_range(&v["range"]),
+        additional: v["additionalEdits"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|e| {
+                        Some((parse_range(&e["range"])?, e["newText"].as_str()?.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        preselect: v["preselect"].as_bool().unwrap_or(false),
+        deprecated: v["deprecated"].as_bool().unwrap_or(false),
+    })
 }
 
 pub struct LanguageHost {
@@ -163,6 +230,29 @@ fn handle(
                 .unwrap_or_default();
             return Ok(Some(LangEvent::Hover { id, contents }));
         }
+        LangCommand::Complete {
+            id,
+            uri,
+            line,
+            character,
+            trigger,
+        } => {
+            let answer = host
+                .request(
+                    "language.complete",
+                    json!({ "uri": uri, "line": line, "character": character, "triggerCharacter": trigger }),
+                )
+                .unwrap_or(Value::Null);
+            let items = answer["items"]
+                .as_array()
+                .map(|a| a.iter().filter_map(parse_item).collect())
+                .unwrap_or_default();
+            return Ok(Some(LangEvent::Completions {
+                id,
+                items,
+                incomplete: answer["incomplete"].as_bool().unwrap_or(false),
+            }));
+        }
         LangCommand::Shutdown => return Ok(None),
     };
     match host.request(method, params) {
@@ -224,6 +314,21 @@ mod tests {
             icon: None,
             contributed_commands: Vec::new(),
         }
+    }
+
+    #[test]
+    fn completion_items_are_read_from_the_host_answer() {
+        let v = json!({
+            "label": "serde", "kind": 8, "insertText": "serde = \"1\"", "cursor": 11,
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 2 } },
+            "additionalEdits": [{ "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 0 } }, "newText": "x" }],
+        });
+        let item = parse_item(&v).unwrap();
+        assert_eq!(item.label, "serde");
+        assert_eq!(item.cursor, Some(11));
+        assert_eq!(item.range, Some(((0, 0), (0, 2))));
+        assert_eq!(item.additional, vec![(((1, 0), (1, 0)), "x".to_owned())]);
+        assert!(parse_item(&json!({ "kind": 1 })).is_none());
     }
 
     #[test]

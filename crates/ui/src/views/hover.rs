@@ -119,15 +119,24 @@ impl Workbench {
             return false;
         };
         let mut changed = false;
-        for LangEvent::Hover { id, contents } in host.poll() {
-            if id != self.hover.request {
-                continue;
-            }
-            let mut shown: Vec<Block> = contents.iter().flat_map(|m| blocks(m)).collect();
-            shown.truncate(MAX_BLOCKS);
-            if !shown.is_empty() {
-                self.hover.card = Some(shown);
-                changed = true;
+        for event in host.poll() {
+            match event {
+                LangEvent::Hover { id, contents } => {
+                    if id != self.hover.request {
+                        continue;
+                    }
+                    let mut shown: Vec<Block> = contents.iter().flat_map(|m| blocks(m)).collect();
+                    shown.truncate(MAX_BLOCKS);
+                    if !shown.is_empty() {
+                        self.hover.card = Some(shown);
+                        changed = true;
+                    }
+                }
+                LangEvent::Completions {
+                    id,
+                    items,
+                    incomplete,
+                } => changed |= self.completion_apply(id, items, incomplete),
             }
         }
         changed
