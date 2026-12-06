@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import Module, { createRequire } from "node:module";
 import readline from "node:readline";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createVscode, HOST_VERSION } from "./vscode-api.mjs";
 import { createContext } from "./context.mjs";
 
@@ -15,6 +15,28 @@ Module._load = function (request, parent, isMain) {
   if (request === "vscode" && currentVscode) return currentVscode.forFile(parent?.filename);
   return origLoad.call(this, request, parent, isMain);
 };
+
+const ESM_SCHEME = "nanti-vscode:";
+globalThis.__nantiVscodeFor = (file) => currentVscode?.forFile(file || undefined);
+// ES-module extensions (`"type": "module"`, `import { window } from "vscode"`) never reach Module._load.
+Module.registerHooks?.({
+  resolve(specifier, context, nextResolve) {
+    if (specifier !== "vscode") return nextResolve(specifier, context);
+    const parent = context.parentURL?.startsWith("file:") ? context.parentURL : "";
+    return { url: `${ESM_SCHEME}//api?parent=${encodeURIComponent(parent)}`, format: "module", shortCircuit: true };
+  },
+  load(url, context, nextLoad) {
+    if (!url.startsWith(ESM_SCHEME)) return nextLoad(url, context);
+    const parent = decodeURIComponent(new URL(url).searchParams.get("parent") ?? "");
+    const file = parent ? fileURLToPath(parent) : "";
+    const api = globalThis.__nantiVscodeFor(file);
+    const names = Object.keys(api ?? {}).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== "default");
+    const source =
+      `const api = globalThis.__nantiVscodeFor(${JSON.stringify(file)});\nexport default api;\n` +
+      names.map((n) => `export const ${n} = api.${n};`).join("\n");
+    return { format: "module", source, shortCircuit: true };
+  },
+});
 
 export function createHost({ notify = () => {} } = {}) {
   let vscodeApi = null;

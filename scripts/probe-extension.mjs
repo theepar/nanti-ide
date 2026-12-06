@@ -31,6 +31,12 @@ const host = createHost({ notify: (method, params) => notes.push({ method, param
 const req = (requestId, method, params = {}) => ({ protocolVersion: PROTOCOL_VERSION, requestId, method, params });
 
 await host.handle(req(1, "initialize", { workspaceFolders: [ws] }));
+// Extensions the one under test declares as dependencies are loaded and activated first, as VS Code would.
+const withArg = args.find((a) => a.startsWith("--with="))?.slice("--with=".length);
+for (const dep of withArg ? withArg.split(",") : []) {
+  const depLoaded = await host.handle(req(20, "extension.load", { path: dep }));
+  if (!depLoaded.error) await host.handle(req(21, "extension.activate", { id: depLoaded.result.id }));
+}
 const loaded = await host.handle(req(2, "extension.load", { path: dir }));
 if (loaded.error) {
   console.log(JSON.stringify({ stage: "load", error: loaded.error }));

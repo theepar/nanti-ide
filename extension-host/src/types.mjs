@@ -692,3 +692,62 @@ export class CustomExecution {
     this.callback = callback;
   }
 }
+export class TestCoverageCount {
+  constructor(covered, total) {
+    this.covered = covered;
+    this.total = total;
+  }
+}
+export class StatementCoverage {
+  constructor(executed, location, branches = []) {
+    Object.assign(this, { executed, location, branches });
+  }
+}
+export class BranchCoverage {
+  constructor(executed, location, label) {
+    Object.assign(this, { executed, location, label });
+  }
+}
+export class DeclarationCoverage {
+  constructor(name, executed, location) {
+    Object.assign(this, { name, executed, location });
+  }
+}
+export class FileCoverage {
+  static fromDetails(uri, details) {
+    const file = new FileCoverage(uri, new TestCoverageCount(0, 0));
+    file.detailedCoverage = details;
+    return file;
+  }
+  constructor(uri, statementCoverage, branchCoverage, declarationCoverage, includesTests = []) {
+    Object.assign(this, { uri, statementCoverage, branchCoverage, declarationCoverage, includesTests });
+  }
+}
+export const SyntaxTokenType = enumOf({ Other: 0, Comment: 1, String: 2, RegEx: 3 });
+export const DebugConfigurationProviderTriggerKind = enumOf({ Initial: 1, Dynamic: 2 });
+export const DebugConsoleMode = enumOf({ Separate: 0, MergeWithParent: 1 });
+export class TestTag {
+  constructor(id) {
+    this.id = id;
+  }
+}
+export class TestMessage {
+  constructor(message) {
+    this.message = message;
+  }
+  static diff(message, expected, actual) {
+    const m = new TestMessage(message);
+    Object.assign(m, { expectedOutput: expected, actualOutput: actual });
+    return m;
+  }
+}
+export class TestRunRequest {
+  constructor(include, exclude, profile, continuous, preserveFocus = true) {
+    Object.assign(this, { include, exclude, profile, continuous, preserveFocus });
+  }
+}
+export class FileDecoration {
+  constructor(badge, tooltip, color) {
+    Object.assign(this, { badge, tooltip, color, propagate: false });
+  }
+}

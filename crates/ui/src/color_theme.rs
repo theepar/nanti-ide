@@ -22,6 +22,9 @@ pub fn discover(extensions: &[Extension]) -> Vec<ThemeEntry> {
         let Some(themes) = manifest["contributes"]["themes"].as_array() else {
             continue;
         };
+        let nls = std::fs::read_to_string(ext.dir.join("package.nls.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&strip_jsonc(&t)).ok());
         let folder = ext
             .dir
             .file_name()
@@ -39,7 +42,7 @@ pub fn discover(extensions: &[Extension]) -> Vec<ThemeEntry> {
             }
             out.push(ThemeEntry {
                 key: format!("{folder}/{}", rel.trim_start_matches("./")),
-                label: label.to_owned(),
+                label: localized(label, nls.as_ref()),
                 json: ext.dir.join(rel.trim_start_matches("./")),
             });
         }
@@ -47,8 +50,24 @@ pub fn discover(extensions: &[Extension]) -> Vec<ThemeEntry> {
     out
 }
 
+/// A manifest string such as "%themeLabel%" is looked up in package.nls.json; an unknown key stays as it is.
+pub fn localized(text: &str, nls: Option<&Value>) -> String {
+    let Some(key) = text.strip_prefix('%').and_then(|t| t.strip_suffix('%')) else {
+        return text.to_owned();
+    };
+    let value = nls.map(|n| &n[key]);
+    value
+        .and_then(|v| v.as_str().or_else(|| v["message"].as_str()))
+        .unwrap_or(text)
+        .to_owned()
+}
+
 /// Removes comments and trailing commas, which VS Code theme files are allowed to have.
 pub fn strip_jsonc(text: &str) -> String {
+    strip_trailing_commas(&strip_comments(text))
+}
+
+fn strip_comments(text: &str) -> String {
     let chars: Vec<char> = text.trim_start_matches('\u{feff}').chars().collect();
     let mut out = String::with_capacity(chars.len());
     let mut i = 0;
@@ -78,8 +97,34 @@ pub fn strip_jsonc(text: &str) -> String {
             }
             i += 2;
             continue;
+        } else {
+            out.push(c);
+        }
+        i += 1;
+    }
+    out
+}
+
+// A comma followed only by whitespace and a closing bracket; comments are already gone at this point.
+fn strip_trailing_commas(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(chars.len());
+    let mut in_string = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if in_string {
+            out.push(c);
+            if c == '\\' && i + 1 < chars.len() {
+                out.push(chars[i + 1]);
+                i += 1;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else if c == '"' {
+            in_string = true;
+            out.push(c);
         } else if c == ',' {
-            // A comma followed only by whitespace and a closing bracket is a trailing comma.
             let mut j = i + 1;
             while j < chars.len() && chars[j].is_whitespace() {
                 j += 1;
@@ -458,5 +503,92 @@ mod tests {
         let p = load(&json).unwrap();
         assert_ne!(p, Palette::DARK, "the theme changed something");
         eprintln!("{p:#?}");
+    }
+
+    #[test]
+    fn placeholders_resolve_through_the_nls_file() {
+        let nls: Value = serde_json::json!({"a": "Quiet", "b": {"message": "Calm"}});
+        assert_eq!(localized("%a%", Some(&nls)), "Quiet");
+        assert_eq!(localized("%b%", Some(&nls)), "Calm");
+        assert_eq!(localized("%zz%", Some(&nls)), "%zz%");
+        assert_eq!(localized("Plain", None), "Plain");
+    }
+
+    #[test]
+    fn a_trailing_comma_before_a_comment_is_removed() {
+        let v: Value = serde_json::from_str(&strip_jsonc(
+            "{\"a\": [1, 2,], \"b\": 3, // x
+}",
+        ))
+        .unwrap();
+        assert_eq!(v["b"], 3);
+        assert_eq!(v["a"].as_array().unwrap().len(), 2);
+    }
+
+    fn luminance(c: u32) -> f32 {
+        let ch = |shift: u32| {
+            let v = ((c >> shift) & 0xff) as f32 / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
+    }
+
+    // Loads every theme of every extension unpacked under NANTI_THEME_SWEEP_DIR (`<id>/extension`).
+    #[test]
+    fn sweep_unpacked_extensions() {
+        let Some(root) = std::env::var_os("NANTI_THEME_SWEEP_DIR").map(PathBuf::from) else {
+            return;
+        };
+        let (mut loaded, mut light, mut failed, mut flat) = (0, 0, Vec::new(), Vec::new());
+        for entry in std::fs::read_dir(&root).unwrap().flatten() {
+            let dir = entry.path().join("extension");
+            let Ok(text) = std::fs::read_to_string(dir.join("package.json")) else {
+                continue;
+            };
+            let Ok(manifest) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}'))
+            else {
+                continue;
+            };
+            for t in manifest["contributes"]["themes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                let Some(rel) = t["path"].as_str() else {
+                    continue;
+                };
+                let name = format!("{}: {}", entry.file_name().to_string_lossy(), t["label"]);
+                if t["uiTheme"].as_str() == Some("vs") {
+                    light += 1;
+                }
+                match load(&dir.join(rel.trim_start_matches("./"))) {
+                    Ok(p) => {
+                        loaded += 1;
+                        let (a, b) = (luminance(p.text), luminance(p.editor));
+                        let (hi, lo) = (a.max(b), a.min(b));
+                        if (hi + 0.05) / (lo + 0.05) < 3.0 {
+                            flat.push(name);
+                        }
+                    }
+                    Err(e) => failed.push(format!("{name}: {e}")),
+                }
+            }
+        }
+        eprintln!(
+            "themes loaded {loaded}, light {light}, failed {}, low contrast {}",
+            failed.len(),
+            flat.len()
+        );
+        for f in &failed {
+            eprintln!("FAILED {f}");
+        }
+        for f in &flat {
+            eprintln!("LOW CONTRAST {f}");
+        }
+        assert!(failed.is_empty(), "{} themes failed to load", failed.len());
     }
 }

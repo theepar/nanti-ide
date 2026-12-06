@@ -1,4 +1,5 @@
 // Anything else throws UnsupportedCapability and is logged; never a fake success.
+import { createExtraNamespaces } from "./namespaces.mjs";
 import fs from "node:fs/promises";
 import crypto from "node:crypto";
 import os from "node:os";
@@ -115,6 +116,9 @@ class Disposable {
 
 const encodePath = (p) => encodeURI(p).replace(/[?#]/g, (c) => (c === "?" ? "%3F" : "%23"));
 
+// Built-in commands of the workbench the IDE does not have; they resolve to nothing instead of failing activation.
+const BUILTIN_COMMAND_PREFIX = /^(testing|workbench\.(action|view)|editor\.action|notebook|terminal|breadcrumbs|list|search\.action)\./;
+
 export const EXTENSION_MODE = Object.freeze({ Production: 1, Development: 2, Test: 3 });
 
 export class Uri {
@@ -127,15 +131,31 @@ export class Uri {
   }
   get fsPath() {
     if (this.scheme !== "file") return this.path;
-    return fileURLToPath(`file://${this.authority}${encodePath(this.path)}`);
+    try {
+      return fileURLToPath(`file://${this.authority}${encodePath(this.path)}`);
+    } catch {
+      return process.platform === "win32" && /^\/[A-Za-z]:/.test(this.path) ? this.path.slice(1).replace(/\//g, "\\") : this.path;
+    }
   }
   static file(p) {
     const u = pathToFileURL(p);
     return new Uri("file", "", decodeURIComponent(u.pathname), "", "");
   }
+  static from(components) {
+    return new Uri(components.scheme ?? "", components.authority ?? "", components.path ?? "", components.query ?? "", components.fragment ?? "");
+  }
   static parse(value) {
-    const u = new URL(value);
-    return new Uri(u.protocol.replace(/:$/, ""), u.host, decodeURIComponent(u.pathname), u.search.replace(/^\?/, ""), u.hash.replace(/^#/, ""));
+    const m = /^(?:([A-Za-z][\w+.-]*):)?(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(String(value));
+    const dec = (text) => {
+      try {
+        return decodeURIComponent(text);
+      } catch {
+        return text;
+      }
+    };
+    const scheme = m[1] || "file";
+    const web = scheme === "http" || scheme === "https" || scheme === "file";
+    return new Uri(scheme, dec(m[2] ?? ""), dec(m[3] || (web ? "/" : "")), m[4] ?? "", m[5] ?? "");
   }
   static joinPath(base, ...segments) {
     if (base.scheme === "file") return Uri.file(path.join(base.fsPath, ...segments));
@@ -152,7 +172,7 @@ export class Uri {
   }
   toString() {
     if (this.scheme === "file") return `file://${this.authority}${encodePath(this.path)}`;
-    return `${this.scheme}://${this.authority}${encodePath(this.path)}${this.query ? "?" + this.query : ""}${this.fragment ? "#" + this.fragment : ""}`;
+    return `${this.scheme}:${this.authority ? "//" + this.authority : ""}${encodePath(this.path)}${this.query ? "?" + this.query : ""}${this.fragment ? "#" + this.fragment : ""}`;
   }
   toJSON() {
     return { scheme: this.scheme, authority: this.authority, path: this.path, query: this.query, fragment: this.fragment, fsPath: this.fsPath };
@@ -168,7 +188,8 @@ export class EventEmitter {
     disposables?.push(d);
     return d;
   };
-  fire(data) {
+  // Arrow fields: extensions copy `fire` onto other objects and call it detached.
+  fire = (data) => {
     for (const l of [...this.#listeners]) {
       try {
         l(data);
@@ -176,10 +197,10 @@ export class EventEmitter {
         console.error(`[host] event listener threw: ${e?.stack ?? e}`);
       }
     }
-  }
-  dispose() {
+  };
+  dispose = () => {
     this.#listeners.clear();
-  }
+  };
 }
 
 export const HOST_VERSION = "1.96.0";
@@ -246,7 +267,7 @@ const UNSUPPORTED_TOP_LEVEL = [
   "TabInputNotebook", "TabInputNotebookDiff", "TabInputTerminal", "TabInputText", "TabInputTextDiff",
   "TabInputWebview", "Task", "TaskGroup", "TaskPanelKind", "TaskRevealKind", "TaskScope",
   "TerminalLink", "TerminalProfile", "TestMessage",
-  "TestRunProfileKind", "TestRunRequest", "TestTag", "TextEdit", "TextEditorCursorStyle",
+  "TestRunProfileKind", "TestRunRequest", "TestTag", "FileCoverage", "StatementCoverage", "BranchCoverage", "DeclarationCoverage", "TestCoverageCount", "TextEdit", "TextEditorCursorStyle",
   "TextEditorLineNumbersStyle", "TextEditorRevealType", "TextEditorSelectionChangeKind", "ThemeColor",
   "ThemeIcon", "TreeItem", "TreeItemCheckboxState", "TreeItemCollapsibleState", "TypeHierarchyItem",
   "UIKind", "ViewColumn", "WorkspaceEdit",
@@ -471,7 +492,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
         notify("webview.reveal", { viewType, preserveFocus: false });
         return undefined;
       }
-      if (BUILTIN_WORKBENCH_COMMANDS.has(id)) {
+      if (BUILTIN_WORKBENCH_COMMANDS.has(id) || (typeof id === "string" && BUILTIN_COMMAND_PREFIX.test(id))) {
         return undefined;
       }
       throw new Error(`command '${id}' not found`);
@@ -856,6 +877,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
       onDidChangeSelection: new EventEmitter().event,
       onDidChangeVisibility: new EventEmitter().event,
       onDidCollapseElement: new EventEmitter().event,
+      onDidChangeCheckboxState: new EventEmitter().event,
       onDidExpandElement: new EventEmitter().event,
       selection: [],
       visible: false,
@@ -974,7 +996,13 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     uri: undefined,
   };
 
+  const extra = createExtraNamespaces({ Disposable, EventEmitter });
+  for (const [target, members] of [[window, extra.window], [workspace, extra.workspace]]) {
+    for (const [k, v] of Object.entries(members)) if (!(k in target)) target[k] = v;
+  }
+
   const impl = {
+    ...Object.fromEntries(Object.entries(extra.namespaces).map(([name, ns]) => [name, strict(`vscode.${name}`, ns)])),
     Disposable,
     languages,
     l10n,

@@ -1240,10 +1240,7 @@ impl Model {
                     .iter()
                     .find(|e| {
                         e.view_type.is_some()
-                            && self
-                                .panel_extension
-                                .as_deref()
-                                .is_none_or(|p| p == e.dir)
+                            && self.panel_extension.as_deref().is_none_or(|p| p == e.dir)
                     })
                     .and_then(|e| Some((e.dir.clone(), e.view_type.clone()?)))
                 {

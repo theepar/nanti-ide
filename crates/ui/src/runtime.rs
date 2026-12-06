@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-const HOST_FILES: [(&str, &str); 8] = [
+const HOST_FILES: [(&str, &str); 9] = [
     (
         "configuration.mjs",
         include_str!("../../../extension-host/src/configuration.mjs"),
@@ -12,6 +12,10 @@ const HOST_FILES: [(&str, &str); 8] = [
     (
         "host.mjs",
         include_str!("../../../extension-host/src/host.mjs"),
+    ),
+    (
+        "namespaces.mjs",
+        include_str!("../../../extension-host/src/namespaces.mjs"),
     ),
     (
         "types.mjs",

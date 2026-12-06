@@ -1417,7 +1417,10 @@ mod tests {
                 "claude-sidebar-secondary": [{ "id": "claudeVSCodeSidebarSecondary", "type": "webview", "name": "Claude Code", "when": "!claude-code:doesNotSupportSecondarySidebar" }],
             }
         }});
-        assert_eq!(main_webview(&claude).as_deref(), Some("claudeVSCodeSidebar"));
+        assert_eq!(
+            main_webview(&claude).as_deref(),
+            Some("claudeVSCodeSidebar")
+        );
     }
 
     fn make_vsix(work: &Path, name: &str, manifest: &str) -> PathBuf {

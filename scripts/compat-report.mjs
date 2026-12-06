@@ -29,11 +29,11 @@ fs.mkdirSync(work, { recursive: true });
 
 const download = (id) => fetchExtension(id, work);
 
-function probe(dir) {
+function probe(dir, deps = []) {
   const started = Date.now();
   const run = spawnSync(
     process.execPath,
-    [path.join(here, "probe-extension.mjs"), dir, "--discover", `--timeout=${timeout}`],
+    [path.join(here, "probe-extension.mjs"), dir, "--discover", `--timeout=${timeout}`, ...(deps.length ? [`--with=${deps.join(",")}`] : [])],
     { encoding: "utf8", timeout: timeout + 15000, maxBuffer: 32 * 1024 * 1024 },
   );
   const ms = Date.now() - started;
@@ -72,7 +72,12 @@ for (const id of ids) {
     console.log(`${id}@${got.version}: declarative (${declarative.join(", ")})`);
     continue;
   }
-  const { ms, report, failure } = probe(got.dir);
+  const deps = [];
+  for (const dep of manifest.extensionDependencies ?? []) {
+    const depGot = await download(dep);
+    if (depGot.dir) deps.push(depGot.dir);
+  }
+  const { ms, report, failure } = probe(got.dir, deps);
   if (!report) {
     rows.push({ id, version: got.version, status: "FAIL", ms, note: failure });
     console.log(`${id}@${got.version}: FAIL ${failure}`);
