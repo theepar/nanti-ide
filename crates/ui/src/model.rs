@@ -93,6 +93,8 @@ pub enum MediaKind {
     Pdf,
     Video,
     Audio,
+    /// A file an extension's custom editor opens in a webview.
+    Custom,
 }
 
 impl MediaKind {
@@ -113,6 +115,7 @@ impl MediaKind {
             Self::Pdf => "PDF document",
             Self::Video => "Video",
             Self::Audio => "Audio",
+            Self::Custom => "Custom editor",
         }
     }
 }
@@ -1609,6 +1612,9 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 fn load(path: &Path) -> TabContent {
+    if crate::custom::spec_for(path).is_some() && path.is_file() {
+        return TabContent::Media(MediaKind::Custom);
+    }
     if let Some(kind) = MediaKind::of(path) {
         return match std::fs::metadata(path) {
             Ok(_) => TabContent::Media(kind),

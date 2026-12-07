@@ -166,3 +166,79 @@ test("definition providers answer with locations; the first provider that finds 
   assert.deepEqual(answer.locations[1].range, { start: { line: 1, character: 2 }, end: { line: 1, character: 6 } });
   assert.match(answer.locations[1].path, /Cargo\.toml$/);
 });
+
+test("a custom editor is resolved into a panel with the handle the caller picked", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nanti-custom-"));
+  fs.writeFileSync(
+    path.join(dir, "package.json"),
+    JSON.stringify({
+      name: "ce",
+      publisher: "t",
+      main: "./ext.js",
+      version: "1.0.0",
+      activationEvents: ["onCustomEditor:t.view"],
+      contributes: { customEditors: [{ viewType: "t.view", displayName: "V", selector: [{ filenamePattern: "*.nanti" }] }] },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(dir, "ext.js"),
+    `const vscode = require("vscode");
+exports.activate = (ctx) => {
+  ctx.subscriptions.push(vscode.window.registerCustomEditorProvider("t.view", {
+    openCustomDocument: (uri) => ({ uri, dispose() { globalThis.__closed = true; } }),
+    resolveCustomEditor(doc, panel) {
+      panel.webview.options = { enableScripts: true };
+      panel.webview.html = "<p>" + doc.uri.path + "</p>";
+      panel.webview.onDidReceiveMessage((m) => panel.webview.postMessage({ echo: m }));
+    },
+    saveCustomDocument: async () => { globalThis.__saved = true; },
+  }));
+};
+`,
+  );
+  const notes = [];
+  const host = createHost({ notify: (method, params) => notes.push({ method, params }) });
+  await host.handle(req(1, "initialize", { workspaceFolders: [dir] }));
+  await host.handle(req(2, "extension.load", { path: dir }));
+  const opened = await host.handle(req(3, "customEditor.open", { handle: "custom-7", viewType: "t.view", uri: "file:///C:/w/a.nanti" }));
+  assert.equal(opened.result.handle, "custom-7");
+  assert.equal(opened.result.writable, true);
+  const html = notes.find((n) => n.method === "webview.setHtml");
+  assert.deepEqual(html.params, { handle: "custom-7", html: "<p>/C:/w/a.nanti</p>" });
+  await host.handle(req(4, "webview.message", { handle: "custom-7", message: "hi" }));
+  assert.deepEqual(notes.find((n) => n.method === "webview.postMessage").params, { handle: "custom-7", message: { echo: "hi" } });
+  assert.equal((await host.handle(req(5, "customEditor.save", { handle: "custom-7" }))).result.saved, true);
+  assert.equal(globalThis.__saved, true);
+  await host.handle(req(6, "webview.dispose", { handle: "custom-7" }));
+  assert.equal(globalThis.__closed, true);
+  const missing = await host.handle(req(7, "customEditor.open", { handle: "custom-8", viewType: "nope", uri: "file:///x" }));
+  assert.equal(missing.error.code, "UnknownCustomEditor");
+});
+
+test("a custom text editor gets the text document of the file", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nanti-custom-text-"));
+  const file = path.join(dir, "a.nanti");
+  fs.writeFileSync(file, "hello text\n");
+  fs.writeFileSync(
+    path.join(dir, "package.json"),
+    JSON.stringify({ name: "ct", publisher: "t", main: "./ext.js", version: "1.0.0", contributes: { customEditors: [{ viewType: "t.text", displayName: "T", selector: [{ filenamePattern: "*.nanti" }] }] } }),
+  );
+  fs.writeFileSync(
+    path.join(dir, "ext.js"),
+    `const vscode = require("vscode");
+exports.activate = (ctx) => {
+  ctx.subscriptions.push(vscode.window.registerCustomEditorProvider("t.text", {
+    resolveCustomTextEditor(doc, panel) { panel.webview.html = doc.getText().trim(); },
+  }));
+};
+`,
+  );
+  const notes = [];
+  const host = createHost({ notify: (method, params) => notes.push({ method, params }) });
+  await host.handle(req(1, "initialize", { workspaceFolders: [dir] }));
+  await host.handle(req(2, "extension.load", { path: dir }));
+  const uri = "file:///" + file.split(path.sep).join("/");
+  const r = await host.handle(req(3, "customEditor.open", { handle: "custom-1", viewType: "t.text", uri }));
+  assert.equal(r.result.writable, false);
+  assert.equal(notes.find((n) => n.method === "webview.setHtml").params.html, "hello text");
+});

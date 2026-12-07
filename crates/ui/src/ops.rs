@@ -775,6 +775,10 @@ impl Model {
             Some(dir) => extensions::list_installed(dir, self.panel_extension.as_deref()),
             None => Vec::new(),
         };
+        crate::custom::set_specs(crate::custom::specs_of(&crate::language_host::eligible(
+            &self.extensions,
+            self.panel_extension.as_deref(),
+        )));
         self.color_themes = crate::color_theme::discover(&self.extensions);
         if self.config_dir.is_some()
             && let Some(label) =

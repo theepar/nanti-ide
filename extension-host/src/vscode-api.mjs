@@ -295,7 +295,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     contextKeys.set(key, value);
     notify("context.set", { key, value: value ?? null });
   });
-  const hub = createWebviewHub({ notify, Disposable, EventEmitter, Uri, workspaceFolders });
+  const hub = createWebviewHub({ notify, Disposable, EventEmitter, Uri, workspaceFolders, openDocument: (uri) => vscode.workspace.openTextDocument(uri) });
   const uriHandlers = new Map(); // extension dir -> UriHandler
   const extensionDirs = new Set();
   const externalRequests = new Map();

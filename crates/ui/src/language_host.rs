@@ -48,6 +48,22 @@ pub enum LangCommand {
         character: usize,
         trigger: Option<String>,
     },
+    /// Resolves the custom editor of `view_type` for `uri` into the webview `handle`.
+    CustomOpen {
+        handle: String,
+        uri: String,
+        view_type: String,
+    },
+    CustomSave {
+        handle: String,
+    },
+    WebviewMessage {
+        handle: String,
+        message: Value,
+    },
+    WebviewDispose {
+        handle: String,
+    },
     Shutdown,
 }
 
@@ -89,6 +105,25 @@ pub enum LangEvent {
         id: u64,
         locations: Vec<Location>,
     },
+    /// The outcome of resolving a custom editor into the webview `handle`.
+    CustomOpened {
+        handle: String,
+        error: Option<String>,
+        writable: bool,
+    },
+    /// What the extension did to a custom editor's webview.
+    Webview {
+        handle: String,
+        change: WebviewChange,
+    },
+}
+
+#[derive(Debug)]
+pub enum WebviewChange {
+    Html(String),
+    Roots(Vec<PathBuf>),
+    Message(Value),
+    Disposed,
 }
 
 /// Where a definition lives: a document URI and the span of the name.
@@ -175,6 +210,10 @@ impl LanguageHost {
         let _ = self.tx.send(cmd);
     }
 
+    pub fn sender(&self) -> Sender<LangCommand> {
+        self.tx.clone()
+    }
+
     pub fn poll(&self) -> Vec<LangEvent> {
         self.rx.try_iter().collect()
     }
@@ -208,20 +247,48 @@ fn run(
                 return host.shutdown();
             }
             Ok(cmd) => {
-                if let Some(event) = handle(&mut host, cmd)? {
+                if let Some(event) = handle(&mut host, cmd, events)? {
                     let _ = events.send(event);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
-        // Nothing here listens to what the extensions say; keep the queue from growing.
-        drop(host.take_notifications());
+        for n in host.take_notifications() {
+            if let Some(event) = webview_event(&n.method, &n.params) {
+                let _ = events.send(event);
+            }
+        }
     }
+}
+
+/// The change a webview notification from the host makes to a custom editor's view, for the handles this host owns.
+fn webview_event(method: &str, params: &Value) -> Option<LangEvent> {
+    let handle = params["handle"]
+        .as_str()
+        .filter(|h| h.starts_with("custom-"))?;
+    let change = match method {
+        "webview.setHtml" => WebviewChange::Html(params["html"].as_str()?.to_owned()),
+        "webview.setOptions" | "webview.panelCreated" => WebviewChange::Roots(
+            params["options"]["localResourceRoots"]
+                .as_array()?
+                .iter()
+                .filter_map(|v| v.as_str().map(PathBuf::from))
+                .collect(),
+        ),
+        "webview.postMessage" => WebviewChange::Message(params["message"].clone()),
+        "webview.disposed" => WebviewChange::Disposed,
+        _ => return None,
+    };
+    Some(LangEvent::Webview {
+        handle: handle.to_owned(),
+        change,
+    })
 }
 
 fn handle(
     host: &mut app::host::ExtensionHost,
     cmd: LangCommand,
+    events: &Sender<LangEvent>,
 ) -> Result<Option<LangEvent>, app::host::HostError> {
     let (method, params) = match cmd {
         LangCommand::DocOpen {
@@ -312,6 +379,38 @@ fn handle(
                 incomplete: answer["incomplete"].as_bool().unwrap_or(false),
             }));
         }
+        LangCommand::CustomOpen {
+            handle,
+            uri,
+            view_type,
+        } => {
+            let answer = host.request(
+                "customEditor.open",
+                json!({ "handle": handle, "viewType": view_type, "uri": uri }),
+            );
+            if matches!(answer, Err(app::host::HostError::Closed)) {
+                return Err(app::host::HostError::Closed);
+            }
+            for n in host.take_notifications() {
+                if let Some(event) = webview_event(&n.method, &n.params) {
+                    let _ = events.send(event);
+                }
+            }
+            let writable = answer
+                .as_ref()
+                .is_ok_and(|v| v["writable"].as_bool().unwrap_or(false));
+            return Ok(Some(LangEvent::CustomOpened {
+                handle,
+                error: answer.err().map(|e| e.to_string()),
+                writable,
+            }));
+        }
+        LangCommand::CustomSave { handle } => ("customEditor.save", json!({ "handle": handle })),
+        LangCommand::WebviewMessage { handle, message } => (
+            "webview.message",
+            json!({ "handle": handle, "message": message }),
+        ),
+        LangCommand::WebviewDispose { handle } => ("webview.dispose", json!({ "handle": handle })),
         LangCommand::Shutdown => return Ok(None),
     };
     match host.request(method, params) {
@@ -351,6 +450,9 @@ fn wakes_on_language(dir: &Path) -> bool {
     }) || manifest["contributes"]["languages"]
         .as_array()
         .is_some_and(|a| !a.is_empty())
+        || manifest["contributes"]["customEditors"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
 }
 
 #[cfg(test)]

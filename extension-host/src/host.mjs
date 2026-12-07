@@ -151,6 +151,13 @@ export function createHost({ notify = () => {} } = {}) {
 
     "extension.state": ({ id }) => ({ id, state: ext(id).state }),
 
+    async "customEditor.open"(params) {
+      if (!vscodeApi) throw new Error("host not initialized");
+      const owner = [...extensions].find(([, e]) => (e.manifest.contributes?.customEditors ?? []).some((c) => c.viewType === params.viewType));
+      if (owner) await handlers["extension.activate"]({ id: owner[0] });
+      return vscodeApi.hub.handlers["customEditor.open"](params);
+    },
+
     async "commands.execute"({ command, args = [] }) {
       if (!vscodeApi) throw new Error("host not initialized");
       return (await vscodeApi.vscode.commands.executeCommand(command, ...args)) ?? null;

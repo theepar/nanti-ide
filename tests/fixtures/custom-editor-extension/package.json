@@ -1,0 +1,13 @@
+{
+  "name": "sample-editor",
+  "publisher": "nanti-test",
+  "version": "1.0.0",
+  "main": "./extension.js",
+  "engines": { "vscode": "^1.80.0" },
+  "activationEvents": ["onCustomEditor:nanti.sample"],
+  "contributes": {
+    "customEditors": [
+      { "viewType": "nanti.sample", "displayName": "Sample viewer", "selector": [{ "filenamePattern": "*.nsample" }] }
+    ]
+  }
+}

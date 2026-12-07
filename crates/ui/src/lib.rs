@@ -17,6 +17,8 @@ use terminal_ui::{GridMetrics, TerminalSession};
 
 pub mod assets;
 pub mod color_theme;
+pub mod custom;
+pub mod custom_webview;
 pub mod discord;
 pub mod emmet;
 pub mod extensions;
@@ -643,6 +645,7 @@ pub struct Workbench {
     media: Option<media_webview::MediaWebview>,
     media_failed: bool,
     image_view: views::media::ImageView,
+    custom: views::custom::CustomState,
     commit_card: Option<views::commit_tip::CardAnchor>,
     hover: views::hover::HoverState,
     completion: views::completion::CompletionState,
@@ -704,6 +707,7 @@ impl Workbench {
             media: None,
             media_failed: false,
             image_view: Default::default(),
+            custom: Default::default(),
             commit_card: None,
             hover: views::hover::HoverState::default(),
             completion: views::completion::CompletionState::default(),
@@ -849,6 +853,8 @@ impl Workbench {
     }
 
     pub fn pump_ui(&mut self, window: &mut Window) -> bool {
+        self.create_custom_views(window);
+        self.ensure_media_view(window);
         let changed = self.pump();
         if self.model.panel_request.is_some() {
             self.activate_panel(window);
@@ -893,28 +899,19 @@ impl Workbench {
 
     /// Starts the language host the first time a document opens and some installed extension serves languages.
     fn forward_to_language_host(&mut self, ev: &crate::model::DocSyncEvent) {
-        use crate::language_host::{LangCommand, LanguageHost, eligible};
+        use crate::language_host::LangCommand;
         use crate::model::DocSyncEvent;
         if matches!(ev, DocSyncEvent::Reset) {
             self.hover = views::hover::HoverState::default();
+            self.custom = views::custom::CustomState::default();
             self.completion = views::completion::CompletionState::default();
             return;
         }
-        if self.hover.host.is_none() && matches!(ev, DocSyncEvent::Open { .. }) {
-            let dirs = eligible(
-                &self.model.extensions,
-                self.model.panel_extension.as_deref(),
-            );
-            if dirs.is_empty() {
-                return;
-            }
-            let workspace = self.model.folder_open.then(|| self.model.root.clone());
-            self.hover.host = Some(LanguageHost::spawn(
-                runtime::node(),
-                runtime::host_entry(),
-                workspace,
-                dirs,
-            ));
+        if self.hover.host.is_none()
+            && matches!(ev, DocSyncEvent::Open { .. })
+            && !self.ensure_language_host()
+        {
+            return;
         }
         let cmd = match ev {
             DocSyncEvent::Open {
@@ -1383,6 +1380,9 @@ impl Workbench {
     }
 
     fn apply_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if command == Command::Save && self.custom_save() {
+            return cx.notify();
+        }
         match command {
             Command::CommitOpenWeb => {
                 if let Some(model::ContextTarget::Commit { hash }) = &self.model.context_target
@@ -5747,7 +5747,8 @@ impl Render for Workbench {
             }
             self.webview_applied = webview_target;
         }
-        self.sync_media_webview(overlay_open, window);
+        self.sync_media_webview(overlay_open);
+        self.sync_custom_editors(overlay_open);
         if window.focused(cx).is_none() {
             window.focus(&self.root_focus);
         }

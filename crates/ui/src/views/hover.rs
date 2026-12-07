@@ -189,7 +189,9 @@ impl Workbench {
             return false;
         };
         let mut changed = false;
-        for event in host.poll() {
+        let events = host.poll();
+        self.pump_custom_views();
+        for event in events {
             match event {
                 LangEvent::Hover { id, contents } => {
                     if id != self.hover.request {
@@ -211,6 +213,9 @@ impl Workbench {
                     if id == self.hover.definition {
                         changed |= self.jump_to(&locations);
                     }
+                }
+                other @ (LangEvent::CustomOpened { .. } | LangEvent::Webview { .. }) => {
+                    changed |= self.pump_custom_event(other);
                 }
             }
         }

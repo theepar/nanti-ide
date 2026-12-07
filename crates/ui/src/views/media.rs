@@ -209,12 +209,31 @@ impl Workbench {
 
     /// Shows the playback view over the editor area while a PDF, video or audio tab is active, and hides it otherwise.
     /// When the view cannot be created the card with "Open with default app" stays visible.
-    pub(crate) fn sync_media_webview(&mut self, overlay_open: bool, window: &Window) {
+    /// Creates the playback view when a PDF, video or audio tab is active. Not done while drawing a frame: starting the
+    /// engine runs the message loop, and the timer that pumps the app would find the window busy and stop for good.
+    pub(crate) fn ensure_media_view(&mut self, window: &Window) {
+        let wanted = matches!(
+            self.model.active().map(|t| &t.content),
+            Some(crate::model::TabContent::Media(k))
+                if !matches!(*k, MediaKind::Image | MediaKind::Custom)
+        );
+        if wanted && self.media.is_none() && !self.media_failed {
+            match crate::media_webview::MediaWebview::new(window) {
+                Ok(m) => self.media = Some(m),
+                Err(e) => {
+                    eprintln!("media view unavailable: {e}");
+                    self.media_failed = true;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn sync_media_webview(&mut self, overlay_open: bool) {
         let wanted = !overlay_open
             && !(self.model.layout.panel && self.model.layout.panel_maximized)
             && matches!(
                 self.model.active().map(|t| &t.content),
-                Some(crate::model::TabContent::Media(k)) if *k != MediaKind::Image
+                Some(crate::model::TabContent::Media(k)) if !matches!(*k, MediaKind::Image | MediaKind::Custom)
             );
         let target = wanted
             .then(|| self.webview_bounds.get())
@@ -226,15 +245,6 @@ impl Workbench {
             }
             return;
         };
-        if self.media.is_none() && !self.media_failed {
-            match crate::media_webview::MediaWebview::new(window) {
-                Ok(m) => self.media = Some(m),
-                Err(e) => {
-                    eprintln!("media view unavailable: {e}");
-                    self.media_failed = true;
-                }
-            }
-        }
         if let Some(m) = self.media.as_mut() {
             m.show(
                 &path,
@@ -264,6 +274,9 @@ impl Workbench {
         let caption = format!("{name}  ·  {size}");
         if kind == MediaKind::Image {
             return self.image_element(path, caption, cx);
+        }
+        if kind == MediaKind::Custom {
+            return self.custom_card(path, cx);
         }
         let root = div()
             .flex()
