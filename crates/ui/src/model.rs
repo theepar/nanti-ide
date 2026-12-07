@@ -19,7 +19,8 @@ const HIDDEN_DIRS: [&str; 3] = [".git", "node_modules", "target"];
 pub const INDENT_UNIT: &str = "    ";
 type FileList = Vec<(String, PathBuf)>;
 const FILE_INDEX_TTL: std::time::Duration = std::time::Duration::from_secs(15);
-pub const MAX_OPEN_BYTES: u64 = 2 * 1024 * 1024;
+/// Documents longer than this stay out of the extension hosts and language servers: each edit would copy the whole text to them.
+pub const SYNC_LIMIT_CHARS: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -630,7 +631,9 @@ impl Model {
             |n| n.to_string_lossy().into_owned(),
         );
         let content = load(path);
-        if let TabContent::Text(e) = &content {
+        if let TabContent::Text(e) = &content
+            && e.buffer().len_chars() <= SYNC_LIMIT_CHARS
+        {
             let uri = format!("file:///{}", path.to_string_lossy().replace('\\', "/"));
             let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
             let lang = language_id_for(ext);
@@ -1621,16 +1624,8 @@ fn load(path: &Path) -> TabContent {
             Err(e) => TabContent::Unavailable(format!("Cannot read file: {e}")),
         };
     }
-    match std::fs::metadata(path) {
-        Ok(m) if m.len() > MAX_OPEN_BYTES => {
-            return TabContent::Unavailable(format!(
-                "File is {} MB; the viewer limit is {} MB.",
-                m.len() / (1024 * 1024),
-                MAX_OPEN_BYTES / (1024 * 1024)
-            ));
-        }
-        Err(e) => return TabContent::Unavailable(format!("Cannot read file: {e}")),
-        Ok(_) => {}
+    if let Err(e) = std::fs::metadata(path) {
+        return TabContent::Unavailable(format!("Cannot read file: {e}"));
     }
     match std::fs::read(path) {
         Ok(bytes) => match String::from_utf8(bytes) {
@@ -1984,11 +1979,7 @@ mod tests {
     fn images_pdfs_and_recordings_open_as_media_even_when_large() {
         let ws = workspace("media");
         std::fs::write(ws.0.join("pic.png"), [0u8; 8]).unwrap();
-        std::fs::write(
-            ws.0.join("big.mp4"),
-            vec![0u8; (MAX_OPEN_BYTES + 1) as usize],
-        )
-        .unwrap();
+        std::fs::write(ws.0.join("big.mp4"), vec![0u8; 3 * 1024 * 1024]).unwrap();
         let mut m = Model::new(ws.0.clone());
         m.open_file(&ws.0.join("pic.png"));
         assert!(matches!(

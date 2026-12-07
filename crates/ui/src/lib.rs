@@ -64,7 +64,6 @@ const ACTIVITY_BAR_WIDTH: f32 = 48.0;
 const TAB_BAR_HEIGHT: f32 = 35.0;
 const MAX_RENDERED_LINES: usize = 20_000;
 const DIFF_NOTE_H: f32 = 24.0;
-const EDITOR_MAX_LINES: usize = 100_000;
 pub(crate) const OVERSCAN_ROWS: usize = 10;
 const EXPLORER_ROW_H: f32 = 22.0;
 pub(crate) const SCM_ROW_H: f32 = 22.0;
@@ -955,12 +954,13 @@ impl Workbench {
             && let TabContent::Text(e) = &tab.content
         {
             let v = e.version();
+            let small = e.buffer().len_chars() <= crate::model::SYNC_LIMIT_CHARS;
             let last = self
                 .last_synced_versions
                 .get(&tab.path)
                 .copied()
                 .unwrap_or(0);
-            if v != last {
+            if v != last && small {
                 self.last_synced_versions.insert(tab.path.clone(), v);
                 let uri = format!("file:///{}", tab.path.to_string_lossy().replace('\\', "/"));
                 self.model
@@ -979,6 +979,7 @@ impl Workbench {
             && let Some(server) = self.lsp.ensure_server(lang, &self.model.root)
             && !server.opened.contains(&tab.path)
             && let TabContent::Text(e) = &tab.content
+            && e.buffer().len_chars() <= crate::model::SYNC_LIMIT_CHARS
         {
             server.did_open(&tab.path, lang, e.version(), &e.text());
         }
@@ -1179,7 +1180,7 @@ impl Workbench {
             if viewport <= 0.0 {
                 return;
             }
-            let lines = e.buffer().len_lines().min(EDITOR_MAX_LINES);
+            let lines = e.buffer().len_lines();
             let content = 2.0 * EDITOR_PAD_Y + lines as f32 * LINE_HEIGHT;
             let top = EDITOR_PAD_Y + e.line_col().0 as f32 * LINE_HEIGHT;
             let bottom = top + LINE_HEIGHT;
@@ -1926,7 +1927,7 @@ impl Workbench {
         let bounds = self.scroll.bounds();
         let offset = self.scroll.offset();
         let y = f32::from(p.y - bounds.origin.y - offset.y) - EDITOR_PAD_Y;
-        let shown = e.buffer().len_lines().min(EDITOR_MAX_LINES);
+        let shown = e.buffer().len_lines();
         let line = ((y / LINE_HEIGHT).floor().max(0.0) as usize).min(shown.saturating_sub(1));
         let text = e.buffer().line_text(line);
         let x = (p.x - bounds.origin.x - px(GUTTER_WIDTH)).max(px(0.));
@@ -3146,7 +3147,7 @@ impl Workbench {
                 let find_current = self.model.find.as_ref().and_then(|f| f.current);
                 let buf = editor.buffer();
                 let total = buf.len_lines();
-                let shown = total.min(EDITOR_MAX_LINES);
+                let shown = total;
                 let viewport = f32::from(self.scroll.bounds().size.height);
                 let viewport = if viewport > 0.0 { viewport } else { 1600.0 };
                 let scrolled = (-f32::from(self.scroll.offset().y) - EDITOR_PAD_Y).max(0.0);
@@ -3283,20 +3284,9 @@ impl Workbench {
                         row.into_any_element()
                     })
                     .collect();
-                let note = (total > shown).then(|| {
-                    div()
-                        .px_4()
-                        .py_2()
-                        .text_color(rgb(theme::TEXT_DIM()))
-                        .child(SharedString::from(format!(
-                            "… {} more lines not shown (viewer limit {EDITOR_MAX_LINES})",
-                            total - shown
-                        )))
-                });
                 base.child(div().h(px(first as f32 * LINE_HEIGHT)).flex_none())
                     .children(rows)
                     .child(div().h(px((shown - last) as f32 * LINE_HEIGHT)).flex_none())
-                    .children(note)
             }
         };
         let focus = self.focus.clone();
