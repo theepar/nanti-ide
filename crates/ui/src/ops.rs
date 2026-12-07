@@ -12,6 +12,8 @@ use crate::problems::DEBOUNCE;
 use crate::tasks;
 use crate::workspace_ops as ops;
 
+/// Documents longer than this many characters are not sent to a formatter.
+const FORMAT_MAX_CHARS: usize = 8_000_000;
 const COLOR_FILE: &str = "color-theme.json";
 const ABOUT_PATH: &str = "nanti://about";
 
@@ -170,7 +172,8 @@ impl Model {
         let TabContent::Text(editor) = &tab.content else {
             return false;
         };
-        let (path, before) = (tab.path.clone(), editor.text());
+        let path = tab.path.clone();
+        let too_big = editor.buffer().len_chars() > FORMAT_MAX_CHARS;
         let dirs: Vec<PathBuf> = self.extensions.iter().map(|x| x.dir.clone()).collect();
         let Some(plan) = crate::format::plan_with(&path, &dirs, &self.prettier_source) else {
             if announce {
@@ -178,6 +181,16 @@ impl Model {
             }
             return false;
         };
+        if too_big {
+            if announce {
+                self.say("Format", "The file is too big to format");
+            }
+            return false;
+        }
+        let Some(TabContent::Text(editor)) = self.tabs.get(index).map(|t| &t.content) else {
+            return false;
+        };
+        let before = editor.text();
         match crate::format::run(&plan, &path, &before) {
             Ok(out) => {
                 let changed = match self.tabs.get_mut(index).map(|t| &mut t.content) {
@@ -1284,6 +1297,9 @@ impl Model {
             && *v == version
         {
             return symbols.clone();
+        }
+        if e.buffer().len_chars() > syntax::MAX_BYTES {
+            return Vec::new();
         }
         let symbols = syntax::outline(lang, &e.text());
         *self.outline_cache.borrow_mut() = Some((tab.path.clone(), version, symbols.clone()));

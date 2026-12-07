@@ -157,3 +157,9 @@ Opening a `png`, `jpg`, `jpeg`, `gif`, `webp` or `bmp` file shows the picture in
 
 - The arrow next to the new terminal button lists the shells found on the machine (PowerShell, Windows PowerShell when pwsh exists, Git Bash, Command Prompt, one entry per WSL distribution; the shells in /etc/shells elsewhere) and starts a terminal with the one clicked. "Select Default Profile" sets the shell that New Terminal uses; it is kept whole in `terminal.json` in the config folder. `NANTI_SHELL` still overrides everything.
 - Not done: split terminal, profiles from `terminal.integrated.profiles.*` settings, extension-contributed terminal profiles.
+
+## Big files and memory (2026-12-07)
+
+- A file is read straight into the rope through a buffered reader, so opening needs about the size of the file and no second copy (a 383 MB file: peak 502 MB, down from 859 MB). Saving writes the rope chunk by chunk to the temporary file (no whole-text string, peak unchanged at 503 MB, down from 1 GB).
+- Syntax highlighting, syntax errors and the outline skip documents over 1.5 MB without copying the text. Format on save skips documents over 8M characters.
+- Find in a document over 4M characters runs on its own thread over a shared snapshot of the text, a run of whole lines at a time, stops at 5000 matches, and a new query cancels the old search; the bar shows "Searching..." meanwhile. Matches that straddle the boundary between two runs are not found.

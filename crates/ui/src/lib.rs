@@ -955,6 +955,7 @@ impl Workbench {
         changed |= self.model.pump_index();
         changed |= self.pump_highlight();
         changed |= self.model.pump_problems();
+        changed |= self.model.find.as_mut().is_some_and(|f| f.poll());
         changed |= self.model.pump_marketplace();
         changed |= self.model.pump_discord();
         changed |= self.pump_hover();
@@ -3773,6 +3774,10 @@ impl Workbench {
             }
             st.exact = Some((p, v, spans.clone()));
             return spans;
+        }
+        if editor.buffer().len_chars() > syntax::MAX_BYTES {
+            st.exact = Some((tab.path.clone(), version, None));
+            return None;
         }
         let text = editor.text();
         if text.split('\n').count() != editor.buffer().len_lines() {

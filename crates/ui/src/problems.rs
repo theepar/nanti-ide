@@ -43,6 +43,9 @@ impl Problems {
             let Some(lang) = Language::from_path(&t.path) else {
                 continue;
             };
+            if e.buffer().len_chars() > syntax::MAX_BYTES {
+                continue;
+            }
             live.push(&t.path);
             let version = e.buffer().version();
             let entry = self.cache.entry(t.path.clone()).or_insert_with(|| Entry {

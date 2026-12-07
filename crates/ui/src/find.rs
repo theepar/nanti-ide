@@ -1,10 +1,14 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
-use editor_core::Editor;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver};
+
 use editor_core::find::{
     FindOptions, Finder, MAX_MATCHES, index_of_selection, next_index, prev_index,
 };
+use editor_core::{Editor, Snapshot};
 
 use crate::palette::TextField;
 
@@ -28,6 +32,50 @@ pub struct FindState {
     pub truncated: bool,
     built_for: Option<(String, FindOptions)>,
     matched_for: Option<(Option<PathBuf>, u64)>,
+    job: Option<SearchJob>,
+}
+
+/// Characters of a document searched in one piece, on the UI thread; bigger documents are searched on another thread, a
+/// run of whole lines at a time, so a huge file is never copied into one string and typing never waits for the search.
+const WHOLE_SEARCH_CHARS: usize = 4_000_000;
+const SEARCH_RUN_CHARS: usize = 2_000_000;
+
+fn find_in_snapshot(finder: &Finder, text: &Snapshot, cancel: &AtomicBool) -> Vec<Range<usize>> {
+    let lines = text.len_lines();
+    let mut out = Vec::new();
+    let mut first = 0;
+    while first < lines && out.len() < MAX_MATCHES && !cancel.load(Ordering::Relaxed) {
+        let from = text.line_start(first);
+        let mut last = first + 1;
+        while last < lines && text.line_start(last) - from < SEARCH_RUN_CHARS {
+            last += 1;
+        }
+        let to = if last >= lines {
+            text.len_chars()
+        } else {
+            text.line_start(last)
+        };
+        for m in finder.find_all(&text.slice(from..to)) {
+            out.push(m.start + from..m.end + from);
+            if out.len() >= MAX_MATCHES {
+                break;
+            }
+        }
+        first = last;
+    }
+    out
+}
+
+/// A search of a huge document running on its own thread.
+struct SearchJob {
+    rx: Receiver<Vec<Range<usize>>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for SearchJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 impl FindState {
@@ -45,6 +93,7 @@ impl FindState {
             truncated: false,
             built_for: None,
             matched_for: None,
+            job: None,
         }
     }
 
@@ -83,20 +132,58 @@ impl FindState {
         }
         let stamp = (path.cloned(), editor.version());
         if dirty || self.matched_for.as_ref() != Some(&stamp) {
-            self.matches = self
-                .finder
-                .as_ref()
-                .map(|f| f.find_all(&editor.text()))
-                .unwrap_or_default();
-            self.truncated = self.matches.len() >= MAX_MATCHES;
+            self.job = None;
+            if editor.buffer().len_chars() > WHOLE_SEARCH_CHARS {
+                self.matches = Vec::new();
+                self.truncated = false;
+                if let Some(finder) = self.finder.clone() {
+                    let (tx, rx) = mpsc::channel();
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    let (text, flag) = (editor.buffer().snapshot(), cancel.clone());
+                    std::thread::spawn(move || {
+                        let _ = tx.send(find_in_snapshot(&finder, &text, &flag));
+                    });
+                    self.job = Some(SearchJob { rx, cancel });
+                }
+            } else {
+                self.matches = self
+                    .finder
+                    .as_ref()
+                    .map(|f| f.find_all(&editor.text()))
+                    .unwrap_or_default();
+                self.truncated = self.matches.len() >= MAX_MATCHES;
+            }
             self.matched_for = Some(stamp);
         }
         self.current = index_of_selection(&self.matches, &editor.selection());
     }
 
+    /// Takes in the matches of a search that ran in the background; true when they arrived.
+    pub fn poll(&mut self) -> bool {
+        let Some(job) = &self.job else {
+            return false;
+        };
+        match job.rx.try_recv() {
+            Ok(found) => {
+                self.truncated = found.len() >= MAX_MATCHES;
+                self.matches = found;
+                self.job = None;
+                true
+            }
+            Err(mpsc::TryRecvError::Empty) => false,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.job = None;
+                false
+            }
+        }
+    }
+
     pub fn status(&self) -> String {
         if let Some(e) = &self.error {
             return e.clone();
+        }
+        if self.job.is_some() {
+            return "Searching...".to_owned();
         }
         if self.query.text().is_empty() {
             return String::new();
@@ -176,6 +263,47 @@ mod tests {
         let mut f = FindState::new(false);
         f.query.insert(query);
         f
+    }
+
+    #[test]
+    fn a_huge_document_is_searched_in_runs_of_lines_with_the_same_matches() {
+        let text: String = (0..300_000).map(|i| format!("row {i} needle\n")).collect();
+        let ed = Editor::new(&text);
+        assert!(ed.buffer().len_chars() > WHOLE_SEARCH_CHARS);
+        let finder = Finder::new("needle", FindOptions::default())
+            .unwrap()
+            .unwrap();
+        let runs = find_in_snapshot(&finder, &ed.buffer().snapshot(), &AtomicBool::new(false));
+        let whole = finder.find_all(&text);
+        assert_eq!(runs.len(), whole.len().min(MAX_MATCHES));
+        assert_eq!(runs, whole[..runs.len()]);
+    }
+
+    #[test]
+    fn a_huge_document_is_searched_in_the_background_and_a_new_query_replaces_the_old_search() {
+        let text: String = (0..300_000).map(|i| format!("row {i} needle\n")).collect();
+        let ed = Editor::new(&text);
+        let mut f = state("row 299999");
+        f.refresh(&ed, None);
+        assert_eq!(f.status(), "Searching...");
+        f.query.insert("x");
+        f.refresh(&ed, None);
+        for _ in 0..200 {
+            if f.poll() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(f.status(), "No results");
+        let mut g = state("row 299999");
+        g.refresh(&ed, None);
+        for _ in 0..200 {
+            if g.poll() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(g.matches().len(), 1);
     }
 
     #[test]

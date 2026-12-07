@@ -40,6 +40,28 @@ pub struct Buffer {
     version: u64,
 }
 
+/// The text of a buffer at one moment; copying it shares the text instead of duplicating it.
+#[derive(Debug, Clone)]
+pub struct Snapshot(Rope);
+
+impl Snapshot {
+    pub fn len_chars(&self) -> usize {
+        self.0.len_chars()
+    }
+
+    pub fn len_lines(&self) -> usize {
+        self.0.len_lines()
+    }
+
+    pub fn line_start(&self, line: usize) -> usize {
+        self.0.line_to_char(line)
+    }
+
+    pub fn slice(&self, range: Range<usize>) -> String {
+        self.0.slice(range).to_string()
+    }
+}
+
 fn is_line_break(c: char) -> bool {
     matches!(
         c,
@@ -61,6 +83,37 @@ impl Buffer {
             saved_at: Some(0),
             ..Self::default()
         }
+    }
+
+    /// Reads a document from a stream without holding a second copy of it; fails on text that is not UTF-8.
+    pub fn from_reader<R: std::io::Read>(reader: R) -> std::io::Result<Self> {
+        Ok(Self {
+            rope: Rope::from_reader(reader)?,
+            saved_at: Some(0),
+            ..Self::default()
+        })
+    }
+
+    /// A cheap, immutable view of the text as it is now, for work on another thread.
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot(self.rope.clone())
+    }
+
+    /// Writes the text to a stream chunk by chunk, without building one string of it.
+    pub fn write_to<W: std::io::Write>(&self, writer: W) -> std::io::Result<()> {
+        self.rope.write_to(writer)
+    }
+
+    /// Whether some line ends in `\r\n`.
+    pub fn has_crlf(&self) -> bool {
+        let mut last_cr = false;
+        for chunk in self.rope.chunks() {
+            if (last_cr && chunk.starts_with('\n')) || chunk.contains("\r\n") {
+                return true;
+            }
+            last_cr = chunk.ends_with('\r');
+        }
+        false
     }
 
     pub fn len_chars(&self) -> usize {
@@ -314,6 +367,25 @@ impl Editor {
             typing_run: false,
             composition: None,
         }
+    }
+
+    /// An editor over a stream, for files too big to want a second copy in memory.
+    pub fn from_reader<R: std::io::Read>(reader: R) -> std::io::Result<Self> {
+        let buffer = Buffer::from_reader(reader)?;
+        let eol = if buffer.has_crlf() {
+            Eol::CrLf
+        } else {
+            Eol::Lf
+        };
+        Ok(Self {
+            buffer,
+            cursor: 0,
+            anchor: 0,
+            goal_col: None,
+            eol,
+            typing_run: false,
+            composition: None,
+        })
     }
 
     pub fn marked_range(&self) -> Option<Range<usize>> {
@@ -792,6 +864,43 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_loads_and_writes_back_unchanged() {
+        let text = "a\r\nb\r\n日本\nlast";
+        let e = Editor::from_reader(text.as_bytes()).unwrap();
+        assert_eq!(e.text(), text);
+        assert_eq!(e.eol(), Eol::CrLf);
+        assert!(!e.is_dirty());
+        let mut out = Vec::new();
+        e.buffer().write_to(&mut out).unwrap();
+        assert_eq!(out, text.as_bytes());
+        assert_eq!(
+            Editor::from_reader(
+                "a
+b"
+                .as_bytes()
+            )
+            .unwrap()
+            .eol(),
+            Eol::Lf
+        );
+        assert!(Editor::from_reader(&[0xff, 0xfe, 0x41][..]).is_err());
+    }
+
+    #[test]
+    fn crlf_is_found_across_chunk_boundaries() {
+        let big = format!("{}\r\nend", "x".repeat(50_000));
+        assert!(Editor::from_reader(big.as_bytes())
+            .unwrap()
+            .buffer()
+            .has_crlf());
+        let lone = format!("{}\rx\n", "x".repeat(50_000));
+        assert!(!Editor::from_reader(lone.as_bytes())
+            .unwrap()
+            .buffer()
+            .has_crlf());
+    }
 
     #[test]
     fn replace_document_edits_only_the_changed_span_and_undoes_in_one_step() {

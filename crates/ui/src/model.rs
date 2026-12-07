@@ -891,7 +891,7 @@ impl Model {
                 return SaveOutcome::Conflict(reason.to_owned());
             }
         }
-        match write_atomic(&tab.path, &editor.text()) {
+        match write_atomic_with(&tab.path, |w| editor.buffer().write_to(w)) {
             Ok(()) => {
                 tab.stamp = DiskStamp::of(&tab.path);
                 editor.mark_saved();
@@ -1605,15 +1605,26 @@ impl Model {
     }
 }
 
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+/// Writes through a temporary file and renames it over `path`, so a failed write never leaves half a file behind.
+fn write_atomic_with(
+    path: &Path,
+    write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let name = path
         .file_name()
         .map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
     let tmp = path.with_file_name(format!(".{name}.nanti-tmp"));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
+    let result = (|| {
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
+        write(&mut out)?;
+        std::io::Write::flush(&mut out)?;
+        drop(out);
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
-    })
+    }
+    result
 }
 
 fn load(path: &Path) -> TabContent {
@@ -1629,11 +1640,15 @@ fn load(path: &Path) -> TabContent {
     if let Err(e) = std::fs::metadata(path) {
         return TabContent::Unavailable(format!("Cannot read file: {e}"));
     }
-    match std::fs::read(path) {
-        Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(text) => TabContent::Text(Editor::new(&text)),
-            Err(_) => TabContent::Unavailable("Binary or non-UTF-8 file: not shown.".into()),
-        },
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) => return TabContent::Unavailable(format!("Cannot read file: {e}")),
+    };
+    match Editor::from_reader(std::io::BufReader::with_capacity(1 << 20, file)) {
+        Ok(editor) => TabContent::Text(editor),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            TabContent::Unavailable("Binary or non-UTF-8 file: not shown.".into())
+        }
         Err(e) => TabContent::Unavailable(format!("Cannot read file: {e}")),
     }
 }
