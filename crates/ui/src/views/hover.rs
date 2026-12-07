@@ -178,6 +178,36 @@ impl Workbench {
         true
     }
 
+    /// Puts what an extension changed through `workspace.applyEdit` into the open tab of each file, or into the file on
+    /// disk when it is not open. Returns whether an open tab changed.
+    fn apply_workspace_edit(&mut self, files: Vec<crate::language_host::FileEdit>) -> bool {
+        use crate::views::completion::apply_text_edits;
+        let norm = |p: &std::path::Path| p.to_string_lossy().replace('\\', "/").to_lowercase();
+        let mut changed = false;
+        for file in files {
+            let wanted = norm(&file.path);
+            let tab = self.model.tabs.iter_mut().find(|t| norm(&t.path) == wanted);
+            match tab.map(|t| &mut t.content) {
+                Some(crate::model::TabContent::Text(e)) => {
+                    apply_text_edits(e, &file.edits);
+                    changed = true;
+                }
+                Some(_) => {}
+                None => {
+                    let Ok(text) = std::fs::read_to_string(&file.path) else {
+                        continue;
+                    };
+                    let mut e = editor_core::Editor::new(&text);
+                    apply_text_edits(&mut e, &file.edits);
+                    if e.text() != text {
+                        let _ = std::fs::write(&file.path, e.text());
+                    }
+                }
+            }
+        }
+        changed
+    }
+
     pub(crate) fn hover_clear(&mut self) {
         self.hover.target = None;
         self.hover.card = None;
@@ -214,6 +244,7 @@ impl Workbench {
                         changed |= self.jump_to(&locations);
                     }
                 }
+                LangEvent::ApplyEdit { files } => changed |= self.apply_workspace_edit(files),
                 other @ (LangEvent::CustomOpened { .. } | LangEvent::Webview { .. }) => {
                     changed |= self.pump_custom_event(other);
                 }

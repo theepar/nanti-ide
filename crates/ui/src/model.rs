@@ -104,7 +104,7 @@ impl MediaKind {
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => Self::Image,
             "pdf" => Self::Pdf,
             "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" => Self::Video,
-            "mp3" | "wav" | "ogg" | "flac" | "m4a" | "aac" => Self::Audio,
+            "mp3" | "wav" | "ogg" | "oga" | "opus" | "flac" | "m4a" | "aac" | "weba" => Self::Audio,
             _ => return None,
         })
     }

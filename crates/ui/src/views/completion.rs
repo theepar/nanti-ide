@@ -235,6 +235,33 @@ fn shift_stops(stops: &mut [(usize, usize)], current: usize, delta: isize) {
     }
 }
 
+/// Applies edits given as (line, UTF-16 column) ranges of the text as it was before any of them.
+pub(crate) fn apply_text_edits(
+    e: &mut Editor,
+    edits: &[(crate::language_host::LangRange, String)],
+) {
+    let buf = e.buffer();
+    let at = |line: usize, utf16: usize| {
+        let line = line.min(buf.len_lines().saturating_sub(1));
+        buf.line_start(line) + utf16_to_col(&buf.line_text(line), utf16)
+    };
+    let mut spans: Vec<(usize, usize, &str)> = edits
+        .iter()
+        .map(|(((sl, sc), (el, ec)), text)| (at(*sl, *sc), at(*el, *ec), text.as_str()))
+        .collect();
+    spans.sort_by_key(|s| std::cmp::Reverse((s.0, s.1)));
+    for (start, end, text) in spans {
+        e.select_range(start..end.max(start));
+        if text.is_empty() {
+            if start != end {
+                e.backspace();
+            }
+        } else {
+            e.insert(text);
+        }
+    }
+}
+
 fn kind_letter(kind: u32) -> &'static str {
     match kind {
         1 => "m",
@@ -794,6 +821,29 @@ fn name(args) {}"
         let mut stops = vec![(10, 14), (3, 7), (18, 18)];
         shift_stops(&mut stops, 0, 2);
         assert_eq!(stops, vec![(10, 16), (3, 7), (20, 20)]);
+    }
+
+    #[test]
+    fn edits_apply_against_the_text_before_any_of_them() {
+        let mut e = Editor::new(
+            "hello
+world
+",
+        );
+        apply_text_edits(
+            &mut e,
+            &[
+                (((1, 0), (1, 0)), ">> ".into()),
+                (((0, 0), (0, 5)), "HELLO".into()),
+                (((1, 5), (1, 5)), "!".into()),
+            ],
+        );
+        assert_eq!(
+            e.text(),
+            "HELLO
+>> world!
+"
+        );
     }
 
     #[test]

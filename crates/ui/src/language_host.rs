@@ -111,11 +111,21 @@ pub enum LangEvent {
         error: Option<String>,
         writable: bool,
     },
+    /// Text edits an extension applied to files with `workspace.applyEdit`.
+    ApplyEdit {
+        files: Vec<FileEdit>,
+    },
     /// What the extension did to a custom editor's webview.
     Webview {
         handle: String,
         change: WebviewChange,
     },
+}
+
+#[derive(Debug)]
+pub struct FileEdit {
+    pub path: PathBuf,
+    pub edits: Vec<(LangRange, String)>,
 }
 
 #[derive(Debug)]
@@ -263,6 +273,25 @@ fn run(
 
 /// The change a webview notification from the host makes to a custom editor's view, for the handles this host owns.
 fn webview_event(method: &str, params: &Value) -> Option<LangEvent> {
+    if method == "workspace.applyEdit" {
+        let files = params["files"]
+            .as_array()?
+            .iter()
+            .filter_map(|f| {
+                Some(FileEdit {
+                    path: PathBuf::from(f["path"].as_str()?),
+                    edits: f["edits"]
+                        .as_array()?
+                        .iter()
+                        .filter_map(|e| {
+                            Some((parse_range(&e["range"])?, e["newText"].as_str()?.to_owned()))
+                        })
+                        .collect(),
+                })
+            })
+            .collect();
+        return Some(LangEvent::ApplyEdit { files });
+    }
     let handle = params["handle"]
         .as_str()
         .filter(|h| h.starts_with("custom-"))?;

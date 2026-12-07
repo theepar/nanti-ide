@@ -625,6 +625,28 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     get textDocuments() {
       return [...state.documents.values()];
     },
+    async applyEdit(edit) {
+      const files = [];
+      for (const [uri, edits] of edit.entries()) {
+        if (uri.scheme !== "file") return false;
+        const doc = state.documents.get(uri.toString()) ?? (await workspace.openTextDocument(uri));
+        const list = edits.filter((e) => e.range);
+        const spans = list.map((e) => ({ from: doc.offsetAt(e.range.start), to: doc.offsetAt(e.range.end), text: e.newText ?? "" }));
+        let next = doc.getText();
+        for (const s of [...spans].sort((a, b) => b.from - a.from || b.to - a.to)) next = next.slice(0, s.from) + s.text + next.slice(s.to);
+        doc._update(next, doc.version + 1, true);
+        files.push({
+          uri: uri.toString(),
+          path: uri.fsPath,
+          edits: list.map((e) => ({
+            range: { start: { line: e.range.start.line, character: e.range.start.character }, end: { line: e.range.end.line, character: e.range.end.character } },
+            newText: e.newText ?? "",
+          })),
+        });
+      }
+      if (files.length) notify("workspace.applyEdit", { files });
+      return true;
+    },
     async openTextDocument(arg) {
       const uri = typeof arg === "string" ? (arg.startsWith("file:") ? Uri.parse(arg) : Uri.file(arg)) : arg;
       if (!uri || typeof uri !== "object" || uri.scheme !== "file") {

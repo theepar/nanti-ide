@@ -242,3 +242,31 @@ exports.activate = (ctx) => {
   assert.equal(r.result.writable, false);
   assert.equal(notes.find((n) => n.method === "webview.setHtml").params.html, "hello text");
 });
+
+test("workspace.applyEdit edits the host document and tells the IDE what changed", async () => {
+  const dir = hoverExtension(
+    "ae",
+    ["*"],
+    `ctx.subscriptions.push(vscode.commands.registerCommand("t.edit", async () => {
+       const uri = vscode.Uri.parse("file:///C:/w/a.txt");
+       const edit = new vscode.WorkspaceEdit();
+       edit.replace(uri, new vscode.Range(0, 0, 0, 5), "HELLO");
+       edit.insert(uri, new vscode.Position(1, 0), ">> ");
+       const ok = await vscode.workspace.applyEdit(edit);
+       return { ok, text: vscode.workspace.textDocuments[0].getText() };
+     }));`,
+  );
+  const notes = [];
+  const host = createHost({ notify: (method, params) => notes.push({ method, params }) });
+  await host.handle(req(1, "initialize", { workspaceFolders: [dir] }));
+  await host.handle(req(2, "extension.load", { path: dir }));
+  await host.handle(req(3, "extension.activate", { id: "t.ae" }));
+  const uri = "file:///C:/w/a.txt";
+  await host.handle(req(4, "workspace.didOpenTextDocument", { uri, languageId: "plaintext", version: 1, text: "hello\nworld\n" }));
+  const r = await host.handle(req(5, "commands.execute", { command: "t.edit" }));
+  assert.deepEqual(r.result, { ok: true, text: "HELLO\n>> world\n" });
+  const sent = notes.find((n) => n.method === "workspace.applyEdit").params.files[0];
+  assert.equal(sent.uri, uri);
+  assert.deepEqual(sent.edits[0], { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } }, newText: "HELLO" });
+  assert.equal(sent.edits[1].newText, ">> ");
+});
