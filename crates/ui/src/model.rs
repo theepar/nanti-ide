@@ -228,42 +228,9 @@ pub enum PickRequest {
     Vsix,
 }
 
-/// The VS Code language id for a file extension; anything unknown is left for the extensions' own language lists.
-fn language_id_for(ext: &str) -> &'static str {
-    match ext {
-        "rs" => "rust",
-        "go" => "go",
-        "js" | "mjs" | "cjs" => "javascript",
-        "jsx" => "javascriptreact",
-        "ts" | "mts" | "cts" => "typescript",
-        "tsx" => "typescriptreact",
-        "json" => "json",
-        "jsonc" => "jsonc",
-        "md" | "markdown" => "markdown",
-        "dart" => "dart",
-        "toml" => "toml",
-        "yaml" | "yml" => "yaml",
-        "html" | "htm" => "html",
-        "css" => "css",
-        "scss" => "scss",
-        "less" => "less",
-        "py" => "python",
-        "java" => "java",
-        "c" | "h" => "c",
-        "cpp" | "cc" | "cxx" | "hpp" => "cpp",
-        "cs" => "csharp",
-        "php" => "php",
-        "rb" => "ruby",
-        "sh" | "bash" => "shellscript",
-        "sql" => "sql",
-        "xml" => "xml",
-        "vue" => "vue",
-        "svelte" => "svelte",
-        "kt" => "kotlin",
-        "lua" => "lua",
-        "swift" => "swift",
-        _ => "plaintext",
-    }
+/// The VS Code language id of a file.
+fn language_id_for(path: &Path) -> &'static str {
+    crate::palette::detect_language(path).map_or("plaintext", |e| e.id)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -635,8 +602,7 @@ impl Model {
             && e.buffer().len_chars() <= SYNC_LIMIT_CHARS
         {
             let uri = format!("file:///{}", path.to_string_lossy().replace('\\', "/"));
-            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-            let lang = language_id_for(ext);
+            let lang = language_id_for(path);
             self.doc_sync_events.push(DocSyncEvent::Open {
                 uri,
                 language_id: lang.to_owned(),
@@ -1664,67 +1630,7 @@ pub fn language_of(path: &Path) -> &'static str {
     {
         return lang.display_name();
     }
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("rs") => "Rust",
-        Some("py" | "pyw") => "Python",
-        Some("js" | "mjs" | "cjs") => "JavaScript",
-        Some("ts" | "mts") => "TypeScript",
-        Some("tsx") => "TypeScript React",
-        Some("jsx") => "JavaScript React",
-        Some("java") => "Java",
-        Some("kt" | "kts") => "Kotlin",
-        Some("swift") => "Swift",
-        Some("dart") => "Dart",
-        Some("go") => "Go",
-        Some("c" | "h") => "C",
-        Some("cpp" | "hpp" | "cc" | "cxx") => "C++",
-        Some("cs") => "C#",
-        Some("php") => "PHP",
-        Some("rb") => "Ruby",
-        Some("pl" | "pm") => "Perl",
-        Some("lua") => "Lua",
-        Some("r") => "R",
-        Some("jl") => "Julia",
-        Some("scala") => "Scala",
-        Some("groovy") => "Groovy",
-        Some("clj") => "Clojure",
-        Some("ex" | "exs") => "Elixir",
-        Some("erl" | "hrl") => "Erlang",
-        Some("hs") => "Haskell",
-        Some("ml") => "OCaml",
-        Some("fs") => "F#",
-        Some("elm") => "Elm",
-        Some("zig") => "Zig",
-        Some("nim") => "Nim",
-        Some("cr") => "Crystal",
-        Some("d") => "D",
-        Some("v") => "V",
-        Some("json" | "jsonl") => "JSON",
-        Some("jsonc") => "JSON with Comments",
-        Some("md") => "Markdown",
-        Some("toml") => "TOML",
-        Some("yml" | "yaml") => "YAML",
-        Some("html" | "htm") => "HTML",
-        Some("css") => "CSS",
-        Some("scss") => "SCSS",
-        Some("sass") => "Sass",
-        Some("less") => "Less",
-        Some("sql") => "SQL",
-        Some("sh" | "bash" | "zsh") => "Shell Script",
-        Some("ps1" | "psm1") => "PowerShell",
-        Some("bat" | "cmd") => "Batch",
-        Some("vue") => "Vue",
-        Some("svelte") => "Svelte",
-        Some("sol") => "Solidity",
-        Some("wat") => "WebAssembly Text",
-        Some("xml") => "XML",
-        _ => "Plain Text",
-    }
+    crate::palette::detect_language(path).map_or("Plain Text", |e| e.name)
 }
 
 pub fn tab_language(tab: &Tab) -> String {
@@ -2033,6 +1939,9 @@ mod tests {
     fn language_detection() {
         assert_eq!(language_of(Path::new("a.rs")), "Rust");
         assert_eq!(language_of(Path::new("README")), "Plain Text");
+        assert_eq!(language_of(Path::new("a.swift")), "Swift");
+        assert_eq!(language_of(Path::new("a.jsonl")), "JSON Lines");
+        assert_eq!(language_of(Path::new("a.properties")), "Properties");
     }
 
     fn type_into_active(m: &mut Model, text: &str) {

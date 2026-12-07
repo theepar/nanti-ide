@@ -130,6 +130,32 @@ impl Language {
         })
     }
 
+    /// A grammar close enough to colour a language that has none of its own. Never used to report syntax errors.
+    pub fn approximate(id: &str) -> Option<Self> {
+        Some(match id.to_ascii_lowercase().as_str() {
+            "jsonc" | "snippets" | "jsonnet" => Language::Json,
+            "scss" | "less" | "sass" | "stylus" => Language::Css,
+            "handlebars" | "mustache" | "vue" | "svelte" | "astro" | "blade" | "razor"
+            | "jinja" | "nunjucks" | "twig" | "liquid" | "ejs" | "jade" | "mdx" | "gotmpl" => {
+                Language::Html
+            }
+            "dockerfile" | "fish" | "nginx" => Language::Bash,
+            "dockercompose" | "github-actions-workflow" => Language::Yaml,
+            "dotenv" | "ignore" | "git-commit" | "git-rebase" => Language::Properties,
+            "kotlin" | "scala" | "groovy" | "gradle" | "gradle-build" | "swift" | "apex" => {
+                Language::Java
+            }
+            "objective-c" | "hlsl" | "shaderlab" | "cuda-cpp" | "objective-cpp" | "proto" => {
+                Language::Cpp
+            }
+            "xsl" | "xaml" => Language::Xml,
+            "terraform" | "bru" => Language::Toml,
+            "pip-requirements" => Language::Properties,
+            "makefile" => Language::Make,
+            _ => return None,
+        })
+    }
+
     pub fn from_path(path: &Path) -> Option<Self> {
         if let Some(lang) = path
             .file_name()
@@ -913,6 +939,20 @@ mod tests {
         );
         assert!(has(&md[0], "Title", Token::Heading));
         assert!(md[5].iter().any(|(_, k)| *k == Token::Code), "{:?}", md[5]);
+    }
+
+    #[test]
+    fn languages_without_a_grammar_borrow_a_close_one() {
+        assert_eq!(Language::approximate("scss"), Some(Language::Css));
+        assert_eq!(Language::approximate("Kotlin"), Some(Language::Java));
+        assert_eq!(Language::approximate("plaintext"), None);
+        let scss = spans(
+            Language::approximate("scss").unwrap(),
+            "$c: #fff;
+.a { color: red; }
+",
+        );
+        assert!(!scss[1].is_empty());
     }
 
     #[test]

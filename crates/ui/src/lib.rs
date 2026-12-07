@@ -3727,11 +3727,13 @@ impl Workbench {
     }
 
     fn highlights_for_tab(&self, editor: &Editor, tab: &Tab) -> Option<Spans> {
-        let lang = tab
-            .language_override
-            .as_deref()
-            .and_then(Language::from_id)
-            .or_else(|| Language::from_path(&tab.path))?;
+        let lang = match tab.language_override.as_deref() {
+            Some(id) => Language::from_id(id).or_else(|| Language::approximate(id))?,
+            None => Language::from_path(&tab.path).or_else(|| {
+                let entry = crate::palette::detect_language(&tab.path)?;
+                Language::approximate(entry.id)
+            })?,
+        };
         let version = editor.version();
         self.poll_highlight_job();
         let mut st = self.hl.borrow_mut();

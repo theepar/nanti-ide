@@ -658,6 +658,12 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("ASM", 0x6e4c13),
     },
     LanguageEntry {
+        name: "Astro",
+        id: "astro",
+        exts: ".astro",
+        badge: LanguageBadge::bracket(0xff5d01),
+    },
+    LanguageEntry {
         name: "Batch",
         id: "bat",
         exts: ".bat, .cmd",
@@ -682,9 +688,15 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("📄", 0xf05340),
     },
     LanguageEntry {
+        name: "Bruno Request",
+        id: "bru",
+        exts: ".bru",
+        badge: LanguageBadge::text("📄", 0xf4aa41),
+    },
+    LanguageEntry {
         name: "C",
         id: "c",
-        exts: ".c, .h",
+        exts: ".c, .h, .i",
         badge: LanguageBadge::text("C", 0x00599c),
     },
     LanguageEntry {
@@ -696,7 +708,7 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "C++",
         id: "cpp",
-        exts: ".cpp, .hpp, .cc",
+        exts: ".cpp, .hpp, .cc, .cxx, .hh, .hxx, .ino, .ipp, .tpp",
         badge: LanguageBadge::text("C++", 0x00599c),
     },
     LanguageEntry {
@@ -738,7 +750,7 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "Compose",
         id: "dockercompose",
-        exts: "docker-compose.yml",
+        exts: "docker-compose.yml, docker-compose.yaml, compose.yml, compose.yaml",
         badge: LanguageBadge::text("🐳", 0x2496ed),
     },
     LanguageEntry {
@@ -752,6 +764,12 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         id: "css",
         exts: ".css",
         badge: LanguageBadge::bracket(0x42a5f5),
+    },
+    LanguageEntry {
+        name: "CSV",
+        id: "csv",
+        exts: ".csv, .tsv",
+        badge: LanguageBadge::text("📄", 0x888888),
     },
     LanguageEntry {
         name: "CUDA C++",
@@ -778,9 +796,15 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("D", 0xb0ce4e),
     },
     LanguageEntry {
+        name: "Dhall",
+        id: "dhall",
+        exts: ".dhall",
+        badge: LanguageBadge::text("📄", 0xdfafff),
+    },
+    LanguageEntry {
         name: "Diff",
         id: "diff",
-        exts: ".diff, .patch",
+        exts: ".diff, .patch, .rej",
         badge: LanguageBadge::text("📄", 0x888888),
     },
     LanguageEntry {
@@ -794,6 +818,12 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         id: "dotenv",
         exts: ".env",
         badge: LanguageBadge::text("📄", 0x888888),
+    },
+    LanguageEntry {
+        name: "EJS",
+        id: "ejs",
+        exts: ".ejs",
+        badge: LanguageBadge::bracket(0xb4ca65),
     },
     LanguageEntry {
         name: "Elixir",
@@ -820,9 +850,15 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("F#", 0x30b980),
     },
     LanguageEntry {
+        name: "Fish",
+        id: "fish",
+        exts: ".fish",
+        badge: LanguageBadge::text(">_", 0x4bc589),
+    },
+    LanguageEntry {
         name: "Fortran",
         id: "fortran",
-        exts: ".f90, .f95",
+        exts: ".f90, .f95, .f03, .f08, .f, .for",
         badge: LanguageBadge::text("F", 0x4d41b1),
     },
     LanguageEntry {
@@ -842,6 +878,12 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         id: "github-actions-workflow",
         exts: ".github/workflows/*.yml",
         badge: LanguageBadge::text("⑂", 0x2088ff),
+    },
+    LanguageEntry {
+        name: "Gleam",
+        id: "gleam",
+        exts: ".gleam",
+        badge: LanguageBadge::text("📄", 0xffaff3),
     },
     LanguageEntry {
         name: "Go",
@@ -904,6 +946,12 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("📄", 0x4298b8),
     },
     LanguageEntry {
+        name: "Haml",
+        id: "haml",
+        exts: ".haml",
+        badge: LanguageBadge::text("📄", 0xece2a9),
+    },
+    LanguageEntry {
         name: "Handlebars",
         id: "handlebars",
         exts: ".hbs, .handlebars",
@@ -912,8 +960,14 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "Haskell",
         id: "haskell",
-        exts: ".hs",
+        exts: ".hs, .lhs",
         badge: LanguageBadge::text("λ", 0x5e5086),
+    },
+    LanguageEntry {
+        name: "Haxe",
+        id: "haxe",
+        exts: ".hx, .hxml",
+        badge: LanguageBadge::text("📄", 0xea8220),
     },
     LanguageEntry {
         name: "HLSL",
@@ -924,19 +978,19 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "HTML",
         id: "html",
-        exts: ".html, .htm",
+        exts: ".html, .htm, .xhtml",
         badge: LanguageBadge::bracket(0xe44d26),
     },
     LanguageEntry {
         name: "Ignore",
         id: "ignore",
-        exts: ".gitignore, .dockerignore",
+        exts: ".gitignore, .dockerignore, .npmignore, .eslintignore, .prettierignore, .gitattributes",
         badge: LanguageBadge::text("📄", 0x888888),
     },
     LanguageEntry {
         name: "Ini",
         id: "ini",
-        exts: ".ini, .cfg",
+        exts: ".ini, .cfg, .conf",
         badge: LanguageBadge::text("📄", 0x888888),
     },
     LanguageEntry {
@@ -972,7 +1026,7 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "JSON",
         id: "json",
-        exts: ".json",
+        exts: ".json, .map, .webmanifest, .har",
         badge: LanguageBadge::bracket(0xcbcb41),
     },
     LanguageEntry {
@@ -984,7 +1038,13 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "JSON with Comments",
         id: "jsonc",
-        exts: ".jsonc",
+        exts: ".jsonc, .code-workspace, .eslintrc, .babelrc, tsconfig.json, jsconfig.json",
+        badge: LanguageBadge::bracket(0xcbcb41),
+    },
+    LanguageEntry {
+        name: "Jsonnet",
+        id: "jsonnet",
+        exts: ".jsonnet, .libsonnet",
         badge: LanguageBadge::bracket(0xcbcb41),
     },
     LanguageEntry {
@@ -1018,10 +1078,22 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::bracket(0x1d365d),
     },
     LanguageEntry {
+        name: "Liquid",
+        id: "liquid",
+        exts: ".liquid",
+        badge: LanguageBadge::bracket(0x67b8de),
+    },
+    LanguageEntry {
         name: "Lisp",
         id: "lisp",
-        exts: ".lisp, .lsp",
+        exts: ".lisp, .lsp, .el, .cl",
         badge: LanguageBadge::text("λ", 0x3fb68b),
+    },
+    LanguageEntry {
+        name: "Log",
+        id: "log",
+        exts: ".log",
+        badge: LanguageBadge::text("📄", 0x888888),
     },
     LanguageEntry {
         name: "Lua",
@@ -1032,13 +1104,13 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "Makefile",
         id: "makefile",
-        exts: "Makefile, .mk",
+        exts: "Makefile, makefile, GNUmakefile, .mk, .mak",
         badge: LanguageBadge::text("📄", 0x427819),
     },
     LanguageEntry {
         name: "Markdown",
         id: "markdown",
-        exts: ".md",
+        exts: ".md, .markdown, .mdown, .mkd",
         badge: LanguageBadge::text("M↓", 0x083fa1),
     },
     LanguageEntry {
@@ -1048,10 +1120,28 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("M", 0xe16737),
     },
     LanguageEntry {
+        name: "MDX",
+        id: "mdx",
+        exts: ".mdx",
+        badge: LanguageBadge::text("📄", 0xfcb32c),
+    },
+    LanguageEntry {
         name: "Move",
         id: "move",
         exts: ".move",
         badge: LanguageBadge::text("◈", 0x4a90e2),
+    },
+    LanguageEntry {
+        name: "Mustache",
+        id: "mustache",
+        exts: ".mustache",
+        badge: LanguageBadge::bracket(0xf0772b),
+    },
+    LanguageEntry {
+        name: "Nginx",
+        id: "nginx",
+        exts: "nginx.conf, .nginx",
+        badge: LanguageBadge::text("📄", 0x009639),
     },
     LanguageEntry {
         name: "Nim",
@@ -1066,10 +1156,22 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("❄", 0x7e7eff),
     },
     LanguageEntry {
+        name: "Nunjucks",
+        id: "nunjucks",
+        exts: ".njk, .nunjucks",
+        badge: LanguageBadge::bracket(0x3d8137),
+    },
+    LanguageEntry {
         name: "Objective-C",
         id: "objective-c",
         exts: ".m, .mm",
         badge: LanguageBadge::text("M", 0x438eff),
+    },
+    LanguageEntry {
+        name: "Objective-C++",
+        id: "objective-cpp",
+        exts: ".mm",
+        badge: LanguageBadge::text("OC", 0x438eff),
     },
     LanguageEntry {
         name: "OCaml",
@@ -1082,6 +1184,12 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         id: "octave",
         exts: ".m",
         badge: LanguageBadge::text("M", 0x0794bc),
+    },
+    LanguageEntry {
+        name: "Odin",
+        id: "odin",
+        exts: ".odin",
+        badge: LanguageBadge::text("📄", 0x60affe),
     },
     LanguageEntry {
         name: "Pascal",
@@ -1098,8 +1206,14 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "PHP",
         id: "php",
-        exts: ".php",
+        exts: ".php, .phtml",
         badge: LanguageBadge::text("PHP", 0x4f5d95),
+    },
+    LanguageEntry {
+        name: "pip requirements",
+        id: "pip-requirements",
+        exts: "requirements.txt, constraints.txt, requirements-dev.txt",
+        badge: LanguageBadge::text("📄", 0x3776ab),
     },
     LanguageEntry {
         name: "Plain Text",
@@ -1110,8 +1224,14 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "PowerShell",
         id: "powershell",
-        exts: ".ps1",
+        exts: ".ps1, .psm1, .psd1",
         badge: LanguageBadge::text("PS", 0x012456),
+    },
+    LanguageEntry {
+        name: "Prisma",
+        id: "prisma",
+        exts: ".prisma",
+        badge: LanguageBadge::text("📄", 0x2d3748),
     },
     LanguageEntry {
         name: "Prolog",
@@ -1120,10 +1240,22 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("◈", 0x74283c),
     },
     LanguageEntry {
+        name: "Properties",
+        id: "properties",
+        exts: ".properties, .gitconfig, .editorconfig",
+        badge: LanguageBadge::text("📄", 0x888888),
+    },
+    LanguageEntry {
         name: "Protocol Buffer",
         id: "proto",
         exts: ".proto",
         badge: LanguageBadge::text("📄", 0x438eff),
+    },
+    LanguageEntry {
+        name: "Pug",
+        id: "jade",
+        exts: ".pug, .jade",
+        badge: LanguageBadge::text("📄", 0xa86454),
     },
     LanguageEntry {
         name: "PureScript",
@@ -1134,7 +1266,7 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "Python",
         id: "python",
-        exts: ".py, .pyw",
+        exts: ".py, .pyw, .pyi",
         badge: LanguageBadge::text("PY", 0x3572a5),
     },
     LanguageEntry {
@@ -1150,9 +1282,27 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("λ", 0x3c5caa),
     },
     LanguageEntry {
+        name: "Raku",
+        id: "raku",
+        exts: ".raku, .rakumod, .rakutest, .p6, .pl6, .pm6",
+        badge: LanguageBadge::text("📄", 0x0000fb),
+    },
+    LanguageEntry {
+        name: "Razor",
+        id: "razor",
+        exts: ".cshtml, .razor",
+        badge: LanguageBadge::bracket(0x512bd4),
+    },
+    LanguageEntry {
+        name: "reStructuredText",
+        id: "restructuredtext",
+        exts: ".rst",
+        badge: LanguageBadge::text("📄", 0x888888),
+    },
+    LanguageEntry {
         name: "Ruby",
         id: "ruby",
-        exts: ".rb",
+        exts: ".rb, .rake, .gemspec, Gemfile, Rakefile, Guardfile, Podfile, Vagrantfile",
         badge: LanguageBadge::text("RB", 0x701516),
     },
     LanguageEntry {
@@ -1168,12 +1318,6 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::bracket(0xa53b70),
     },
     LanguageEntry {
-        name: "SCSS",
-        id: "scss",
-        exts: ".scss",
-        badge: LanguageBadge::bracket(0xc6538c),
-    },
-    LanguageEntry {
         name: "Scala",
         id: "scala",
         exts: ".scala",
@@ -1182,13 +1326,31 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "Scheme",
         id: "scheme",
-        exts: ".scm",
+        exts: ".scm, .ss",
         badge: LanguageBadge::text("λ", 0x1e4aec),
     },
     LanguageEntry {
+        name: "SCSS",
+        id: "scss",
+        exts: ".scss",
+        badge: LanguageBadge::bracket(0xc6538c),
+    },
+    LanguageEntry {
+        name: "Search Result",
+        id: "search-result",
+        exts: ".code-search",
+        badge: LanguageBadge::text("📄", 0x888888),
+    },
+    LanguageEntry {
+        name: "ShaderLab",
+        id: "shaderlab",
+        exts: ".shader",
+        badge: LanguageBadge::text("📄", 0x222c37),
+    },
+    LanguageEntry {
         name: "Shell Script",
-        id: "bash",
-        exts: ".sh, .bash",
+        id: "shellscript",
+        exts: ".sh, .bash, .zsh, .ksh, .bashrc, .bash_profile, .zshrc, .zprofile, .profile",
         badge: LanguageBadge::text(">_", 0x89e051),
     },
     LanguageEntry {
@@ -1206,8 +1368,14 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "SQL",
         id: "sql",
-        exts: ".sql",
+        exts: ".sql, .dsql",
         badge: LanguageBadge::text("🗄", 0xe38c00),
+    },
+    LanguageEntry {
+        name: "Stylus",
+        id: "stylus",
+        exts: ".styl",
+        badge: LanguageBadge::text("📄", 0xff6347),
     },
     LanguageEntry {
         name: "Svelte",
@@ -1222,15 +1390,39 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         badge: LanguageBadge::text("SW", 0xf05138),
     },
     LanguageEntry {
+        name: "Tcl",
+        id: "tcl",
+        exts: ".tcl, .tk",
+        badge: LanguageBadge::text("📄", 0xe4cc98),
+    },
+    LanguageEntry {
+        name: "Terraform",
+        id: "terraform",
+        exts: ".tf, .tfvars",
+        badge: LanguageBadge::text("📄", 0x7b42bc),
+    },
+    LanguageEntry {
+        name: "TeX",
+        id: "tex",
+        exts: ".sty, .cls, .bbx, .cbx",
+        badge: LanguageBadge::text("📄", 0x3d6117),
+    },
+    LanguageEntry {
         name: "TOML",
         id: "toml",
-        exts: ".toml",
+        exts: ".toml, Cargo.lock",
         badge: LanguageBadge::bracket(0x9c4221),
+    },
+    LanguageEntry {
+        name: "Twig",
+        id: "twig",
+        exts: ".twig",
+        badge: LanguageBadge::bracket(0xbacf29),
     },
     LanguageEntry {
         name: "TypeScript",
         id: "typescript",
-        exts: ".ts, .mts",
+        exts: ".ts, .mts, .cts",
         badge: LanguageBadge::text("TS", 0x3178c6),
     },
     LanguageEntry {
@@ -1244,6 +1436,24 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
         id: "v",
         exts: ".v",
         badge: LanguageBadge::text("V", 0x4f87c4),
+    },
+    LanguageEntry {
+        name: "Verilog",
+        id: "verilog",
+        exts: ".sv, .svh, .vh",
+        badge: LanguageBadge::text("📄", 0xb2b7f8),
+    },
+    LanguageEntry {
+        name: "VHDL",
+        id: "vhdl",
+        exts: ".vhd, .vhdl",
+        badge: LanguageBadge::text("📄", 0xadb2cb),
+    },
+    LanguageEntry {
+        name: "Vim Script",
+        id: "viml",
+        exts: ".vim, .vimrc",
+        badge: LanguageBadge::text("📄", 0x019733),
     },
     LanguageEntry {
         name: "Visual Basic",
@@ -1266,13 +1476,19 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
     LanguageEntry {
         name: "XML",
         id: "xml",
-        exts: ".xml",
+        exts: ".xml, .svg, .plist, .csproj, .vbproj, .fsproj, .props, .targets, .xaml, .xsd, .wsdl, .rss, .atom, .config",
+        badge: LanguageBadge::bracket(0x0060aa),
+    },
+    LanguageEntry {
+        name: "XSL",
+        id: "xsl",
+        exts: ".xsl, .xslt",
         badge: LanguageBadge::bracket(0x0060aa),
     },
     LanguageEntry {
         name: "YAML",
         id: "yaml",
-        exts: ".yaml, .yml",
+        exts: ".yaml, .yml, .eyaml, .cff",
         badge: LanguageBadge::bracket(0xcb171e),
     },
     LanguageEntry {
@@ -1285,6 +1501,33 @@ pub const LANGUAGE_LIST: &[LanguageEntry] = &[
 
 pub fn find_language_by_id(id: &str) -> Option<&'static LanguageEntry> {
     LANGUAGE_LIST.iter().find(|e| e.id.eq_ignore_ascii_case(id))
+}
+
+/// The language a file belongs to by name: an exact file name beats a path glob, which beats the longest matching
+/// suffix; the first entry wins among equals.
+pub fn detect_language(path: &Path) -> Option<&'static LanguageEntry> {
+    let full = path.to_string_lossy().replace('\\', "/").to_lowercase();
+    let name = full.rsplit('/').next().unwrap_or(&full);
+    let mut best: Option<(usize, &'static LanguageEntry)> = None;
+    for entry in LANGUAGE_LIST {
+        for token in entry.exts.split(',').map(str::trim) {
+            let token = token.to_lowercase();
+            let score = if let Some((dir, tail)) = token.split_once('*') {
+                (token.contains('/') && full.contains(dir) && name.ends_with(tail))
+                    .then(|| 1000 + token.len())
+            } else if token.starts_with('.') {
+                name.ends_with(&token).then_some(token.len())
+            } else {
+                (name == token).then(|| 2000 + token.len())
+            };
+            if let Some(score) = score
+                && best.is_none_or(|(b, _)| score > b)
+            {
+                best = Some((score, entry));
+            }
+        }
+    }
+    best.map(|(_, e)| e)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1746,5 +1989,54 @@ mod discord_gate_tests {
         let listed = p.results().any(|r| r.label.starts_with("Discord:"));
         assert_eq!(listed, crate::discord::AVAILABLE);
         assert!(Command::ALL.iter().any(|c| c.is_discord()));
+    }
+}
+
+#[cfg(test)]
+mod language_detection_tests {
+    use super::*;
+
+    fn id(p: &str) -> Option<&'static str> {
+        detect_language(Path::new(p)).map(|e| e.id)
+    }
+
+    #[test]
+    fn files_are_recognised_by_name_suffix_or_glob() {
+        assert_eq!(id("a/b/style.SCSS"), Some("scss"));
+        assert_eq!(id("x.blade.php"), Some("blade"));
+        assert_eq!(id("x.php"), Some("php"));
+        assert_eq!(id("CMakeLists.txt"), Some("cmake"));
+        assert_eq!(id("notes.txt"), Some("plaintext"));
+        assert_eq!(id("requirements.txt"), Some("pip-requirements"));
+        assert_eq!(id("docker-compose.yml"), Some("dockercompose"));
+        assert_eq!(
+            id("x/.github/workflows/ci.yml"),
+            Some("github-actions-workflow")
+        );
+        assert_eq!(id("x/ci.yml"), Some("yaml"));
+        assert_eq!(id("tsconfig.json"), Some("jsonc"));
+        assert_eq!(id("run.sh"), Some("shellscript"));
+        assert_eq!(id(".bashrc"), Some("shellscript"));
+        assert_eq!(id("a.shader"), Some("shaderlab"));
+        assert_eq!(id("build.gradle"), Some("gradle-build"));
+        assert_eq!(id("noext"), None);
+    }
+
+    #[test]
+    fn every_entry_has_a_unique_id_and_a_pattern() {
+        let mut seen = std::collections::HashSet::new();
+        for e in LANGUAGE_LIST {
+            assert!(seen.insert(e.id), "duplicate id {}", e.id);
+            assert!(!e.exts.trim().is_empty(), "{}", e.id);
+        }
+        for want in [
+            "properties",
+            "pip-requirements",
+            "bru",
+            "shaderlab",
+            "jsonl",
+        ] {
+            assert!(find_language_by_id(want).is_some(), "{want}");
+        }
     }
 }

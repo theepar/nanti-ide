@@ -139,3 +139,9 @@ Opening a `png`, `jpg`, `jpeg`, `gif`, `webp` or `bmp` file shows the picture in
 ## workspace.applyEdit (2026-12-07)
 
 `workspace.applyEdit(edit)` applies the text edits of a `WorkspaceEdit` to `file:` documents: the host document changes at once and the IDE gets a `workspace.applyEdit` notification with the ranges. An open tab gets the edits as one undoable change; a file that is not open is rewritten on disk. File operations in the edit (`createFile`, `deleteFile`, `renameFile`), non-`file:` URIs, snippet edits and edit metadata (labels, confirmation) are ignored, and the call resolves `true` without waiting for the IDE.
+
+## Built-in languages (2026-12-07)
+
+- `palette::LANGUAGE_LIST` is the one registry: id, name, file patterns. 140+ languages, so no language-support extension is needed for the Select Language Mode picker, the status bar name or the `languageId` sent to extensions.
+- `palette::detect_language` matches by exact file name, then path glob, then longest suffix.
+- Highlighting uses a tree-sitter grammar where one exists; languages without one borrow a close grammar (`syntax::Language::approximate`, colour only, never syntax errors). Formatters, linters and language servers still come from extensions.
