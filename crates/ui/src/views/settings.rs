@@ -1,10 +1,18 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px,
-    rgb,
+    AnyElement, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
+    prelude::*, px, rgb,
 };
 
 use crate::palette::Command;
 use crate::{Workbench, assets, theme};
+
+/// Below this width of the page a setting stacks its control under its text instead of beside it.
+const NARROW_BELOW: f32 = 640.0;
+
+/// Whether the page being drawn is narrow; set by `settings_page` before its rows are built.
+static NARROW: AtomicBool = AtomicBool::new(false);
 
 /// One entry of a dropdown: its label, whether it is the current one, and what picking it does.
 pub(crate) type DropdownOption = (SharedString, bool, Box<dyn Fn(&mut Workbench) + 'static>);
@@ -15,11 +23,11 @@ impl Workbench {
         hint: impl Into<SharedString>,
         control: AnyElement,
     ) -> AnyElement {
+        let narrow = NARROW.load(Ordering::Relaxed);
         div()
             .flex()
-            .items_center()
-            .justify_between()
-            .gap_6()
+            .when(narrow, |d| d.flex_col().items_start().gap(px(8.)))
+            .when(!narrow, |d| d.items_center().justify_between().gap_6())
             .w_full()
             .max_w(px(820.))
             .py(px(14.))
@@ -361,7 +369,10 @@ impl Workbench {
         };
         div()
             .flex()
-            .items_center()
+            .when(NARROW.load(Ordering::Relaxed), |d| {
+                d.flex_col().items_start()
+            })
+            .when(!NARROW.load(Ordering::Relaxed), |d| d.items_center())
             .gap_4()
             .w_full()
             .max_w(px(820.))
@@ -397,7 +408,7 @@ impl Workbench {
                                     .rounded_full()
                                     .bg(rgb(if connected { 0x3ba55d } else { 0x6b6b6b })),
                             )
-                            .child(SharedString::from(line)),
+                            .child(div().min_w_0().child(SharedString::from(line))),
                     ),
             )
             .child(div().flex_none().child(buttons))
@@ -479,9 +490,14 @@ impl Workbench {
             .into_any_element()
     }
 
-    pub(crate) fn settings_page(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn settings_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::layout::{PanelPos, Side};
         let l = &self.model.layout;
+        let taken =
+            crate::layout::ACTIVITY_BAR_WIDTH + if l.sidebar { l.sidebar_width } else { 0.0 };
+        let room = f32::from(window.viewport_size().width) - taken;
+        NARROW.store(room < NARROW_BELOW, Ordering::Relaxed);
+        let column = (room - 64.0).clamp(240.0, 760.0);
         let section = |text: &'static str| {
             div()
                 .w_full()
@@ -535,8 +551,7 @@ impl Workbench {
                 div()
                     .flex()
                     .flex_col()
-                    .w_full()
-                    .max_w(px(760.))
+                    .w(px(column))
                     .child(
                         div()
                             .text_size(px(26.))

@@ -5775,7 +5775,7 @@ impl Render for Workbench {
         let tab_bar = (!maximized).then(|| self.tab_bar(cx).into_any_element());
         let editor: Option<AnyElement> = (!maximized).then(|| {
             if self.model.settings_open {
-                self.settings_page(cx)
+                self.settings_page(window, cx)
             } else {
                 match &self.model.ext_detail {
                     Some(detail) => self.ext_detail_page(detail, cx),
