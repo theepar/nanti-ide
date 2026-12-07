@@ -642,6 +642,7 @@ pub struct Workbench {
     webview_applied: Option<(i32, i32, i32, i32)>,
     media: Option<media_webview::MediaWebview>,
     media_failed: bool,
+    image_view: views::media::ImageView,
     commit_card: Option<views::commit_tip::CardAnchor>,
     hover: views::hover::HoverState,
     completion: views::completion::CompletionState,
@@ -702,6 +703,7 @@ impl Workbench {
             webview_applied: Some((-1, -1, 0, 0)),
             media: None,
             media_failed: false,
+            image_view: Default::default(),
             commit_card: None,
             hover: views::hover::HoverState::default(),
             completion: views::completion::CompletionState::default(),
@@ -3075,28 +3077,24 @@ impl Workbench {
             Some(TabContent::Media(kind)) => {
                 let path = self.model.active().map(|t| t.path.clone());
                 let card = base.child(self.media_view(*kind, path.unwrap_or_default(), cx));
-                if *kind == model::MediaKind::Image {
-                    card
-                } else {
-                    let slot = self.webview_bounds.clone();
-                    let entity = cx.entity();
-                    card.child(
-                        canvas(
-                            |_, _, _| (),
-                            move |bounds, (), _window, cx| {
-                                if slot.get() != Some(bounds) {
-                                    slot.set(Some(bounds));
-                                    let entity = entity.clone();
-                                    cx.defer(move |cx| entity.update(cx, |_, cx| cx.notify()));
-                                }
-                            },
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
+                let slot = self.webview_bounds.clone();
+                let entity = cx.entity();
+                card.child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, (), _window, cx| {
+                            if slot.get() != Some(bounds) {
+                                slot.set(Some(bounds));
+                                let entity = entity.clone();
+                                cx.defer(move |cx| entity.update(cx, |_, cx| cx.notify()));
+                            }
+                        },
                     )
-                }
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
             }
             Some(TabContent::Webview) => {
                 let slot = self.webview_bounds.clone();
