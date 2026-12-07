@@ -1053,6 +1053,7 @@ impl Workbench {
                 }
             }
         }
+        changed |= self.pump_snippet();
         changed |= self.pump_completion();
         for ev in self.lsp.pump() {
             match ev {
@@ -1795,6 +1796,10 @@ impl Workbench {
         }
 
         if self.completion.is_open() && self.completion_key(key, m) {
+            cx.stop_propagation();
+            return cx.notify();
+        }
+        if self.snippet_key(key, m) {
             cx.stop_propagation();
             return cx.notify();
         }

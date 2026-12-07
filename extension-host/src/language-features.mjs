@@ -45,14 +45,20 @@ const withTimeout = (promise) =>
 
 const MAX_COMPLETIONS = 300;
 
-/** A snippet reduced to plain text: placeholders keep their default, and the cursor lands on `$0` or the first tabstop. */
+/**
+ * A snippet reduced to plain text: placeholders keep their default, and the cursor lands on `$0` or the first tabstop.
+ * `stops` lists the tabstops in visit order (1, 2, ... then the final one), each as the range its default text covers.
+ */
 export function expandSnippet(snippet) {
   let out = "";
   let first;
   let final;
+  const found = new Map();
   const mark = (n) => {
     if (n === 0) final ??= out.length;
     else if (first === undefined || n < first.n) first = { n, at: out.length };
+    if (!found.has(n)) found.set(n, { start: out.length, end: out.length });
+    return n;
   };
   const parse = (i, stopAtBrace) => {
     while (i < snippet.length) {
@@ -71,7 +77,8 @@ export function expandSnippet(snippet) {
           mark(Number(bare[1]));
           i += 1 + bare[0].length;
         } else if (braced) {
-          mark(Number(braced[1]));
+          const fresh = !found.has(Number(braced[1]));
+          const n = mark(Number(braced[1]));
           i += 2 + braced[1].length;
           if (snippet[i] === "}") i += 1;
           else if (snippet[i] === ":") i = parse(i + 1, true);
@@ -81,6 +88,7 @@ export function expandSnippet(snippet) {
             out += options[0];
             i = end < 0 ? snippet.length : end + 2;
           }
+          if (fresh) found.get(n).end = out.length;
         } else if (variable) {
           i += 1 + variable[0].length;
           if (variable[0].startsWith("{")) {
@@ -99,7 +107,10 @@ export function expandSnippet(snippet) {
     return i;
   };
   parse(0, false);
-  return { text: out, cursor: final ?? first?.at ?? out.length };
+  const order = [...found.keys()].filter((n) => n > 0).sort((a, b) => a - b);
+  const stops = order.map((n) => found.get(n));
+  stops.push(found.get(0) ?? { start: out.length, end: out.length });
+  return { text: out, cursor: final ?? first?.at ?? out.length, stops };
 }
 
 const toPos = (p) => ({ line: p.line, character: p.character });
@@ -121,7 +132,7 @@ function normalizeItem(item, n) {
   const description = typeof item.label === "object" ? (item.label.description ?? "") : "";
   const raw = item.textEdit?.newText ?? item.insertText ?? label;
   const snippet = typeof raw === "object" && raw !== null && "value" in raw;
-  const expanded = snippet ? expandSnippet(String(raw.value)) : item.insertTextFormat === 2 ? expandSnippet(String(raw)) : { text: String(raw), cursor: undefined };
+  const expanded = snippet ? expandSnippet(String(raw.value)) : item.insertTextFormat === 2 ? expandSnippet(String(raw)) : { text: String(raw), cursor: undefined, stops: [] };
   return {
     id: n,
     label,
@@ -130,6 +141,7 @@ function normalizeItem(item, n) {
     documentation: plainDoc(item.documentation),
     insertText: expanded.text,
     cursor: expanded.cursor,
+    stops: expanded.stops.map((s) => [s.start, s.end]),
     filterText: item.filterText ?? label,
     sortText: item.sortText ?? label,
     range: completionRange(item),

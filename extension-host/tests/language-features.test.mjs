@@ -76,10 +76,23 @@ test("providers for another language, and a provider that throws, are skipped", 
 
 test("snippets expand to plain text with the cursor on $0 or the first tabstop", async () => {
   const { expandSnippet } = await import("../src/language-features.mjs");
-  assert.deepEqual(expandSnippet("fn ${1:name}(${2:args}) {\n\t$0\n}"), { text: "fn name(args) {\n\t\n}", cursor: 17 });
-  assert.deepEqual(expandSnippet("println!(\"$1\");"), { text: 'println!("");', cursor: 10 });
-  assert.deepEqual(expandSnippet("a\\$b ${1|x,y|} ${TM_FILENAME} $TM_FILENAME}"), { text: "a$b x  }", cursor: 4 });
-  assert.deepEqual(expandSnippet("plain"), { text: "plain", cursor: 5 });
+  const pick = (r) => ({ text: r.text, cursor: r.cursor });
+  assert.deepEqual(pick(expandSnippet("fn ${1:name}(${2:args}) {\n\t$0\n}")), { text: "fn name(args) {\n\t\n}", cursor: 17 });
+  assert.deepEqual(pick(expandSnippet("println!(\"$1\");")), { text: 'println!("");', cursor: 10 });
+  assert.deepEqual(pick(expandSnippet("a\\$b ${1|x,y|} ${TM_FILENAME} $TM_FILENAME}")), { text: "a$b x  }", cursor: 4 });
+  assert.deepEqual(pick(expandSnippet("plain")), { text: "plain", cursor: 5 });
+});
+
+test("snippet tabstops come in visit order with the range of their default text", async () => {
+  const { expandSnippet } = await import("../src/language-features.mjs");
+  assert.deepEqual(expandSnippet("fn ${2:name}(${1:args}) {\n\t$0\n}").stops, [
+    { start: 8, end: 12 },
+    { start: 3, end: 7 },
+    { start: 17, end: 17 },
+  ]);
+  assert.deepEqual(expandSnippet("${1:a} and $1").stops, [{ start: 0, end: 1 }, { start: 6, end: 6 }]);
+  assert.deepEqual(expandSnippet("plain").stops, [{ start: 5, end: 5 }]);
+  assert.deepEqual(expandSnippet("x ${1|ab,c|}!").stops, [{ start: 2, end: 4 }, { start: 5, end: 5 }]);
 });
 
 test("completion providers answer with plain items; trigger characters reach the provider that asked for them", async () => {

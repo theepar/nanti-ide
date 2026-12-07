@@ -37,6 +37,11 @@ exports.activate = (context) => {
           item.sortText = String(i).padStart(2, "0");
           return item;
         });
+        const table = new vscode.CompletionItem("dep-table", vscode.CompletionItemKind.Snippet);
+        table.detail = "Dependency with features";
+        table.insertText = new vscode.SnippetString('${1:name} = { version = "${2:1}", features = [${3}] }$0');
+        table.sortText = "99";
+        items.push(table);
         return new vscode.CompletionList(items, false);
       },
     }),

@@ -63,6 +63,8 @@ pub struct CompletionItem {
     pub insert_text: String,
     /// Where the cursor lands inside `insert_text`, in UTF-16 units.
     pub cursor: Option<usize>,
+    /// Snippet tabstops in visit order as UTF-16 ranges of `insert_text`; the last one is where the snippet ends.
+    pub stops: Vec<(usize, usize)>,
     pub filter_text: String,
     pub sort_text: String,
     pub range: Option<LangRange>,
@@ -114,6 +116,14 @@ fn parse_item(v: &Value) -> Option<CompletionItem> {
         documentation: text("documentation"),
         insert_text: text("insertText"),
         cursor: v["cursor"].as_u64().map(|c| c as usize),
+        stops: v["stops"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| Some((s[0].as_u64()? as usize, s[1].as_u64()? as usize)))
+                    .collect()
+            })
+            .unwrap_or_default(),
         filter_text: text("filterText"),
         sort_text: text("sortText"),
         range: parse_range(&v["range"]),

@@ -28,6 +28,17 @@ pub(crate) struct CompletionState {
     /// The document line the last request was sent for.
     asked: Option<(PathBuf, usize)>,
     open: Option<Open>,
+    snippet: Option<Snippet>,
+}
+
+/// An inserted snippet whose tabstops Tab and Shift+Tab walk through.
+struct Snippet {
+    path: PathBuf,
+    /// Char ranges of the tabstops in visit order; the last one is where the snippet ends.
+    stops: Vec<(usize, usize)>,
+    current: usize,
+    version: u64,
+    len: usize,
 }
 
 struct Seen {
@@ -151,8 +162,9 @@ fn filter(items: &[CompletionItem], prefix: &str) -> Vec<usize> {
 }
 
 /// Puts the item into the document: the main edit replaces the typed word (or the item's own range), the extra edits
-/// (imports and the like) go where the provider said, and the cursor lands where the snippet put it.
-fn apply(e: &mut Editor, item: &CompletionItem, word_start: usize) {
+/// (imports and the like) go where the provider said, and the cursor lands where the snippet put it. A snippet with
+/// tabstops selects the first one and returns all of them as char ranges.
+fn apply(e: &mut Editor, item: &CompletionItem, word_start: usize) -> Vec<(usize, usize)> {
     let buf = e.buffer();
     let at = |line: usize, utf16: usize| {
         let line = line.min(buf.len_lines().saturating_sub(1));
@@ -191,8 +203,36 @@ fn apply(e: &mut Editor, item: &CompletionItem, word_start: usize) {
     let inside = item.cursor.map_or(item.insert_text.chars().count(), |u| {
         chars_in_utf16(&item.insert_text, u)
     });
-    let target = (start as isize + shift) as usize + inside;
-    e.set_cursor(target, false);
+    let base = (start as isize + shift) as usize;
+    let stops: Vec<(usize, usize)> = item
+        .stops
+        .iter()
+        .map(|&(s, en)| {
+            (
+                base + chars_in_utf16(&item.insert_text, s),
+                base + chars_in_utf16(&item.insert_text, en),
+            )
+        })
+        .collect();
+    if stops.len() >= 2 {
+        e.select_range(stops[0].0..stops[0].1);
+        return stops;
+    }
+    e.set_cursor(base + inside, false);
+    Vec::new()
+}
+
+/// The tabstops after an edit of `delta` chars inside the current one: its end grows, the ones behind it move.
+fn shift_stops(stops: &mut [(usize, usize)], current: usize, delta: isize) {
+    let (start, end) = stops[current];
+    let moved = |p: usize| (p as isize + delta).max(0) as usize;
+    for (n, stop) in stops.iter_mut().enumerate() {
+        if n == current {
+            stop.1 = moved(end).max(start);
+        } else if stop.0 >= end {
+            *stop = (moved(stop.0), moved(stop.1));
+        }
+    }
 }
 
 fn kind_letter(kind: u32) -> &'static str {
@@ -262,6 +302,7 @@ impl Workbench {
         }
         let Some(ctx) = self.completion_ctx() else {
             self.completion.seen = None;
+            self.completion.snippet = None;
             return self.completion_close();
         };
         let prev = self.completion.seen.replace(Seen {
@@ -399,13 +440,80 @@ impl Workbench {
             return false;
         };
         let start = e.buffer().line_start(open.line) + open.col;
-        apply(e, &item, start);
+        let stops = apply(e, &item, start);
         self.completion.seen = Some(Seen {
-            path,
+            path: path.clone(),
             version: e.version(),
             cursor: e.cursor(),
         });
+        self.completion.snippet = (stops.len() >= 2).then(|| Snippet {
+            path,
+            stops,
+            current: 0,
+            version: e.version(),
+            len: e.buffer().len_chars(),
+        });
         self.completion.pending = None;
+        self.reveal_cursor();
+        true
+    }
+
+    /// Keeps the snippet's tabstops in step with what is typed, and ends it when the cursor leaves the current one.
+    pub(crate) fn pump_snippet(&mut self) -> bool {
+        let Some(snippet) = self.completion.snippet.as_mut() else {
+            return false;
+        };
+        let alive = match self.model.active() {
+            Some(tab) if tab.path == snippet.path => match &tab.content {
+                TabContent::Text(e) => {
+                    if e.version() != snippet.version {
+                        let len = e.buffer().len_chars();
+                        let delta = len as isize - snippet.len as isize;
+                        shift_stops(&mut snippet.stops, snippet.current, delta);
+                        snippet.version = e.version();
+                        snippet.len = len;
+                    }
+                    let (start, end) = snippet.stops[snippet.current];
+                    let sel = e.selection();
+                    sel.start >= start && sel.end <= end
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        if !alive {
+            self.completion.snippet = None;
+        }
+        !alive
+    }
+
+    /// Tab and Shift+Tab walk the tabstops of a snippet, Escape leaves it. Returns whether the key was used.
+    pub(crate) fn snippet_key(&mut self, key: &str, m: gpui::Modifiers) -> bool {
+        if m.control || m.alt || m.platform {
+            return false;
+        }
+        let Some(snippet) = self.completion.snippet.as_mut() else {
+            return false;
+        };
+        let last = snippet.stops.len() - 1;
+        let target = match key {
+            "tab" if !m.shift => (snippet.current + 1).min(last),
+            "tab" => snippet.current.saturating_sub(1),
+            "escape" => {
+                self.completion.snippet = None;
+                return true;
+            }
+            _ => return false,
+        };
+        snippet.current = target;
+        let (start, end) = snippet.stops[target];
+        let done = target == last;
+        if done {
+            self.completion.snippet = None;
+        }
+        if let Some(e) = self.model.active_editor_mut() {
+            e.select_range(start..end);
+        }
         self.reveal_cursor();
         true
     }
@@ -584,6 +692,7 @@ mod tests {
             documentation: String::new(),
             insert_text: label.into(),
             cursor: None,
+            stops: Vec::new(),
             filter_text: String::new(),
             sort_text: String::new(),
             range: None,
@@ -655,6 +764,36 @@ mod tests {
         apply(&mut e, &it, 4);
         assert_eq!(e.text(), "use x;\none\nserde");
         assert_eq!(e.cursor(), e.text().chars().count());
+    }
+
+    #[test]
+    fn a_snippet_selects_its_first_tabstop_and_returns_them_all() {
+        let mut e = Editor::new(
+            "x
+fn",
+        );
+        e.set_cursor(4, false);
+        let mut it = item("fn");
+        it.insert_text = "fn name(args) {}".into();
+        it.stops = vec![(3, 7), (8, 12), (16, 16)];
+        let stops = apply(&mut e, &it, 2);
+        assert_eq!(
+            e.text(),
+            "x
+fn name(args) {}"
+        );
+        assert_eq!(stops, vec![(5, 9), (10, 14), (18, 18)]);
+        assert_eq!(e.selection(), 5..9);
+    }
+
+    #[test]
+    fn typing_in_a_tabstop_moves_only_the_ones_behind_it() {
+        let mut stops = vec![(5, 9), (10, 14), (18, 18)];
+        shift_stops(&mut stops, 0, -3);
+        assert_eq!(stops, vec![(5, 6), (7, 11), (15, 15)]);
+        let mut stops = vec![(10, 14), (3, 7), (18, 18)];
+        shift_stops(&mut stops, 0, 2);
+        assert_eq!(stops, vec![(10, 16), (3, 7), (20, 20)]);
     }
 
     #[test]
