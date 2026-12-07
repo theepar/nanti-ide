@@ -11,7 +11,7 @@ use gpui::{
 
 use crate::language_host::{CompletionItem, LangCommand};
 use crate::model::TabContent;
-use crate::{EDITOR_PAD_Y, FONT_FAMILY, GUTTER_WIDTH, LINE_HEIGHT, Workbench, theme, views};
+use crate::{EDITOR_PAD_Y, FONT_FAMILY, LINE_HEIGHT, Workbench, theme, views};
 
 const TYPING_DELAY: Duration = Duration::from_millis(90);
 const TRIGGERS: &str = ".:<>/\"'@#";
@@ -597,7 +597,7 @@ impl Workbench {
         let bounds = self.scroll.bounds();
         let scrolled = self.scroll.offset();
         let x = f32::from(bounds.origin.x)
-            + GUTTER_WIDTH
+            + self.gutter()
             + f32::from(crate::x_of_col(window, &text, open.col));
         let y = f32::from(bounds.origin.y)
             + f32::from(scrolled.y)

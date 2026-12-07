@@ -76,6 +76,12 @@ const EXPLORER_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(2
 const LINE_HEIGHT: f32 = 20.0;
 const GUTTER_WIDTH: f32 = 56.0;
 const FONT_SIZE: f32 = 14.0;
+
+/// The line number column: wide enough for the digits of the last line, never narrower than `GUTTER_WIDTH`.
+pub(crate) fn gutter_width(lines: usize) -> f32 {
+    let digits = lines.max(1).to_string().len() as f32;
+    GUTTER_WIDTH.max(digits * FONT_SIZE * 0.62 + 20.0)
+}
 const FONT_FAMILY: &str = "Consolas";
 const EDITOR_PAD_Y: f32 = 8.0;
 const TAB_WIDTH: usize = 4;
@@ -1936,7 +1942,7 @@ impl Workbench {
         let shown = e.buffer().len_lines();
         let line = ((y / LINE_HEIGHT).floor().max(0.0) as usize).min(shown.saturating_sub(1));
         let text = e.buffer().line_text(line);
-        let x = (p.x - bounds.origin.x - px(GUTTER_WIDTH)).max(px(0.));
+        let x = (p.x - bounds.origin.x - px(self.gutter())).max(px(0.));
         Some(e.buffer().line_start(line) + col_at_x(window, &text, x))
     }
 
@@ -3153,6 +3159,7 @@ impl Workbench {
                 let find_current = self.model.find.as_ref().and_then(|f| f.current);
                 let buf = editor.buffer();
                 let total = buf.len_lines();
+                let gutter = gutter_width(total);
                 let shown = total;
                 let viewport = f32::from(self.scroll.bounds().size.height);
                 let viewport = if viewport > 0.0 { viewport } else { 1600.0 };
@@ -3182,7 +3189,7 @@ impl Workbench {
                             .when(is_active_line, |d| d.bg(rgba(theme::LINE_WASH())))
                             .child(
                                 div()
-                                    .w(px(GUTTER_WIDTH))
+                                    .w(px(gutter))
                                     .flex_none()
                                     .pr_3()
                                     .flex()
@@ -3217,7 +3224,7 @@ impl Workbench {
                                     div()
                                         .absolute()
                                         .top_0()
-                                        .left(px(GUTTER_WIDTH) + x1)
+                                        .left(px(gutter) + x1)
                                         .w(x2 - x1)
                                         .h(px(LINE_HEIGHT))
                                         .bg(rgba(color)),
@@ -3234,7 +3241,7 @@ impl Workbench {
                                 div()
                                     .absolute()
                                     .top(px(LINE_HEIGHT - 2.))
-                                    .left(px(GUTTER_WIDTH) + x1)
+                                    .left(px(gutter) + x1)
                                     .w(x2 - x1)
                                     .h(px(2.))
                                     .bg(rgb(0xe5534b)),
@@ -3252,7 +3259,7 @@ impl Workbench {
                                     div()
                                         .absolute()
                                         .top_0()
-                                        .left(px(GUTTER_WIDTH) + x1)
+                                        .left(px(gutter) + x1)
                                         .w(x2 - x1)
                                         .h(px(LINE_HEIGHT))
                                         .bg(rgba(theme::SELECTION())),
@@ -3270,7 +3277,7 @@ impl Workbench {
                                 div()
                                     .absolute()
                                     .top(px(LINE_HEIGHT - 3.))
-                                    .left(px(GUTTER_WIDTH) + x1)
+                                    .left(px(gutter) + x1)
                                     .w(x2 - x1)
                                     .h(px(1.))
                                     .bg(rgb(theme::TEXT())),
@@ -3281,7 +3288,7 @@ impl Workbench {
                                 div()
                                     .absolute()
                                     .top(px(2.))
-                                    .left(px(GUTTER_WIDTH) + x_of_col(window, &text, cursor_col))
+                                    .left(px(gutter) + x_of_col(window, &text, cursor_col))
                                     .w(px(2.))
                                     .h(px(LINE_HEIGHT - 4.))
                                     .bg(rgb(theme::TEXT())),
@@ -5453,6 +5460,14 @@ impl Workbench {
         )
     }
 
+    /// The width of the line number column of the active editor.
+    pub(crate) fn gutter(&self) -> f32 {
+        match self.model.active().map(|t| &t.content) {
+            Some(TabContent::Text(e)) => gutter_width(e.buffer().len_lines()),
+            _ => GUTTER_WIDTH,
+        }
+    }
+
     fn editor_bounds_for(&self, chars: Range<usize>, window: &Window) -> Option<Bounds<Pixels>> {
         let TabContent::Text(e) = &self.model.active()?.content else {
             return None;
@@ -5472,7 +5487,7 @@ impl Workbench {
         let x2 = x_of_col(window, &text, end_col.max(col));
         Some(Bounds {
             origin: point(
-                area.origin.x + px(GUTTER_WIDTH) + x1,
+                area.origin.x + px(self.gutter()) + x1,
                 area.origin.y + offset.y + px(EDITOR_PAD_Y) + px(LINE_HEIGHT * line as f32),
             ),
             size: size((x2 - x1).max(px(2.)), px(LINE_HEIGHT)),
@@ -5899,4 +5914,17 @@ impl Render for Workbench {
 
 pub fn saved(outcome: &SaveOutcome) -> bool {
     matches!(outcome, SaveOutcome::Saved)
+}
+
+#[cfg(test)]
+mod gutter_tests {
+    use super::*;
+
+    #[test]
+    fn the_gutter_grows_with_the_digits_of_the_last_line() {
+        assert_eq!(gutter_width(1), GUTTER_WIDTH);
+        assert_eq!(gutter_width(9_999), GUTTER_WIDTH);
+        assert!(gutter_width(1_200_000) > gutter_width(99_999));
+        assert!(gutter_width(1_200_000) >= 7.0 * FONT_SIZE * 0.6 + 12.0);
+    }
 }
