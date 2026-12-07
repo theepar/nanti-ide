@@ -152,3 +152,8 @@ Opening a `png`, `jpg`, `jpeg`, `gif`, `webp` or `bmp` file shows the picture in
 - Status bar items of extensions in the language host are shown (left or right, by priority) with `$(icon)` markers removed; a click runs the item's command through `commands.fire`, which answers at once so a command waiting on a quick pick does not block the host.
 - `showErrorMessage` / `showWarningMessage` / `showInformationMessage` from the language host go to the status bar message.
 - Fixture: `tests/fixtures/device-extension` (a "No Device" item that opens a device pick and an input box), checked live.
+
+## Terminal profiles (2026-12-07)
+
+- The arrow next to the new terminal button lists the shells found on the machine (PowerShell, Windows PowerShell when pwsh exists, Git Bash, Command Prompt, one entry per WSL distribution; the shells in /etc/shells elsewhere) and starts a terminal with the one clicked. "Select Default Profile" sets the shell that New Terminal uses; it is kept whole in `terminal.json` in the config folder. `NANTI_SHELL` still overrides everything.
+- Not done: split terminal, profiles from `terminal.integrated.profiles.*` settings, extension-contributed terminal profiles.

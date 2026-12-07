@@ -63,6 +63,7 @@ impl Model {
     }
 
     pub fn close_menus(&mut self) {
+        self.terminal_menu = None;
         self.menu_open = None;
         self.context_menu = None;
     }

@@ -42,6 +42,7 @@ pub mod runtime;
 pub mod scm;
 pub mod search;
 pub mod tasks;
+mod terminal_profiles;
 mod terminal_ui;
 mod views;
 pub mod workspace_ops;
@@ -1770,7 +1771,10 @@ impl Workbench {
             return;
         }
 
-        if (self.model.menu_open.is_some() || self.model.context_menu.is_some()) && key == "escape"
+        if (self.model.menu_open.is_some()
+            || self.model.context_menu.is_some()
+            || self.model.terminal_menu.is_some())
+            && key == "escape"
         {
             self.model.close_menus();
             cx.stop_propagation();
@@ -3390,6 +3394,7 @@ impl Workbench {
                                 },
                             )),
                         )
+                        .child(Self::terminal_profiles_button("panel-term-profiles", cx))
                         .child(
                             Self::panel_button("panel-kill-term", "trash").on_click(cx.listener(
                                 |this, _: &ClickEvent, window, cx| {
@@ -5692,6 +5697,7 @@ impl Render for Workbench {
         let overlay_open = self.model.palette.is_some()
             || self.model.menu_open.is_some()
             || self.model.context_menu.is_some()
+            || self.model.terminal_menu.is_some()
             || self.model.prompt.is_some()
             || self.external_prompt.is_some()
             || self.model.settings_open
@@ -5796,6 +5802,7 @@ impl Render for Workbench {
         let palette = self.palette_overlay(window, cx);
         let menu_bar = self.menu_bar(window, cx);
         let menus = self.menus_overlay(window, cx);
+        let terminal_menu = self.terminal_menu_overlay(window, cx);
         let status_bar = layout.status_bar.then(|| self.status_bar(cx));
         let group = |a: Option<AnyElement>, b: Option<AnyElement>, c: Option<AnyElement>| {
             [a, b, c].into_iter().flatten().collect::<Vec<_>>()
@@ -5881,6 +5888,7 @@ impl Render for Workbench {
                     .children(status_bar),
             )
             .children(menus)
+            .children(terminal_menu)
             .children(self.commit_card_overlay(window, cx))
             .children(self.hover_overlay(window))
             .children(self.completion_overlay(window, cx))

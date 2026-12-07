@@ -1539,6 +1539,8 @@ pub enum PaletteMode {
     Input(InputKind),
     /// A quick pick an extension asked for; the string is the request id.
     Extension(String),
+    /// Choosing the default terminal profile.
+    TerminalProfile,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1578,6 +1580,7 @@ pub enum PaletteAction {
     SetLanguageMode(Option<String>),
     /// The item of an extension quick pick at this position was chosen.
     ExtensionPick(usize),
+    SetTerminalProfile(String),
     ExtensionCommand {
         id: String,
         label: String,
@@ -1734,6 +1737,19 @@ impl Palette {
         Self::build(PaletteMode::Extension(id), items)
     }
 
+    pub fn terminal_profiles(names: Vec<String>) -> Self {
+        let items = names
+            .into_iter()
+            .map(|name| PaletteItem {
+                label: name.clone(),
+                detail: None,
+                action: PaletteAction::SetTerminalProfile(name),
+                badge: None,
+            })
+            .collect();
+        Self::build(PaletteMode::TerminalProfile, items)
+    }
+
     pub fn input(kind: InputKind, initial: &str) -> Self {
         let mut p = Self::build(PaletteMode::Input(kind), Vec::new());
         p.field.insert(initial);
@@ -1814,6 +1830,7 @@ impl Palette {
             PaletteMode::LanguageMode => "Select Language Mode",
             PaletteMode::Input(k) => k.placeholder(),
             PaletteMode::Extension(_) => "Select an item",
+            PaletteMode::TerminalProfile => "Select the profile new terminals use",
         }
     }
 }

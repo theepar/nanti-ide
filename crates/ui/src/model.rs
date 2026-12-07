@@ -275,6 +275,12 @@ pub struct Model {
     pub layout: Layout,
     pub terminal_focused: bool,
     pub terminal_request: Option<TerminalRequest>,
+    /// Where the terminal profile dropdown is open.
+    pub terminal_menu: Option<(f32, f32)>,
+    pub terminal_profiles: Option<Vec<crate::terminal_profiles::Profile>>,
+    pub terminal_default: Option<crate::terminal_profiles::Profile>,
+    /// A terminal to start with the profile of this name.
+    pub terminal_profile_request: Option<String>,
     pub search: SearchState,
     pub scm: ScmState,
     pub folder_open: bool,
@@ -424,6 +430,10 @@ impl Model {
             layout: Layout::default(),
             terminal_focused: false,
             terminal_request: None,
+            terminal_menu: None,
+            terminal_profiles: None,
+            terminal_default: None,
+            terminal_profile_request: None,
             search: SearchState::new(),
             message: None,
         }
@@ -1033,6 +1043,14 @@ impl Model {
             PaletteMode::LanguageMode => Palette::language_modes(),
             PaletteMode::Input(kind) => Palette::input(kind, ""),
             PaletteMode::Extension(id) => Palette::extension(id, Vec::new()),
+            PaletteMode::TerminalProfile => {
+                let names = self
+                    .terminal_profile_list()
+                    .iter()
+                    .map(|p| p.name.clone())
+                    .collect();
+                Palette::terminal_profiles(names)
+            }
         });
     }
 
@@ -1088,6 +1106,10 @@ impl Model {
             }
             PaletteAction::SetLanguageMode(lang_id) => {
                 self.set_active_language_mode(lang_id);
+                None
+            }
+            PaletteAction::SetTerminalProfile(name) => {
+                self.set_default_terminal_profile(&name);
                 None
             }
             PaletteAction::ExtensionPick(index) => {

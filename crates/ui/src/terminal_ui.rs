@@ -81,6 +81,15 @@ impl Workbench {
     }
 
     fn spawn_terminal(&mut self) {
+        let profile = if std::env::var_os("NANTI_SHELL").is_some() {
+            None
+        } else {
+            self.model.default_terminal_profile()
+        };
+        self.spawn_terminal_with(profile);
+    }
+
+    fn spawn_terminal_with(&mut self, profile: Option<crate::terminal_profiles::Profile>) {
         let (cols, rows) = self.grid_size();
         let cwd = if self.model.folder_open {
             self.model.root.clone()
@@ -92,12 +101,16 @@ impl Workbench {
         let mut opts = TerminalOptions::new(cwd, cols, rows);
         opts.cell_width = self.term_metrics.cell_width.get() as u16;
         opts.cell_height = LINE_HEIGHT as u16;
+        let label = profile.as_ref().map(|p| p.name.clone());
+        if let Some(p) = profile {
+            opts.shell = Some((p.program, p.args));
+        }
         match Terminal::spawn(opts) {
             Ok(term) => {
                 self.term_counter += 1;
                 self.terminals.push(TerminalSession {
                     term,
-                    name: format!("terminal {}", self.term_counter),
+                    name: label.unwrap_or_else(|| format!("terminal {}", self.term_counter)),
                     preedit: None,
                     selecting: false,
                     ext_id: None,
@@ -186,6 +199,15 @@ impl Workbench {
                 self.close_terminal(i);
             }
             None => {}
+        }
+        if let Some(name) = self.model.terminal_profile_request.take() {
+            let found = self
+                .model
+                .terminal_profile_list()
+                .iter()
+                .find(|p| p.name == name)
+                .cloned();
+            self.spawn_terminal_with(found);
         }
         if let Some(command) = self.model.terminal_run.take() {
             if self.terminals.is_empty() {
@@ -404,6 +426,146 @@ impl Workbench {
         }
     }
 
+    /// The arrow next to the new terminal button: opens the list of shells.
+    pub(crate) fn terminal_profiles_button(
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        Self::panel_button(id, "chevron-down").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, ev: &MouseDownEvent, _w, cx| {
+                this.model
+                    .open_terminal_profile_menu(f32::from(ev.position.x), f32::from(ev.position.y));
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+    }
+
+    /// The shells to start a terminal with, below the arrow that opened it.
+    pub(crate) fn terminal_menu_overlay(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (x, y) = self.model.terminal_menu?;
+        let profiles = self.model.terminal_profiles.clone().unwrap_or_default();
+        let default = self.model.terminal_default.as_ref().map(|p| p.name.clone());
+        let width = 260.0;
+        let (vw, vh) = (
+            f32::from(window.viewport_size().width),
+            f32::from(window.viewport_size().height),
+        );
+        let height = (profiles.len() as f32 + 3.0) * 30.0 + 24.0;
+        let left = (x - 20.0).min(vw - width - 4.0).max(0.0);
+        let top = if y + 12.0 + height > vh {
+            (y - height - 12.0).max(0.0)
+        } else {
+            y + 12.0
+        };
+        let row = |id: (&'static str, usize), label: String, dim: Option<String>| {
+            div()
+                .id(id)
+                .flex()
+                .justify_between()
+                .items_center()
+                .gap_6()
+                .px_3()
+                .py(px(5.))
+                .mx_1()
+                .rounded_sm()
+                .text_size(px(12.))
+                .cursor_pointer()
+                .hover(|s| {
+                    s.bg(rgb(theme::HOVER_STRONG()))
+                        .text_color(rgb(theme::STRONG()))
+                })
+                .child(SharedString::from(label))
+                .child(
+                    div()
+                        .text_color(rgb(theme::TEXT_DIM()))
+                        .child(SharedString::from(dim.unwrap_or_default())),
+                )
+        };
+        let separator = || div().h(px(1.)).my(px(4.)).mx_2().bg(rgb(theme::BORDER()));
+        let mut rows: Vec<AnyElement> = vec![
+            row(
+                ("term-menu", 0),
+                "New Terminal".to_owned(),
+                Command::NewTerminal.keybinding().map(str::to_owned),
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.model.close_menus();
+                this.apply_command(Command::NewTerminal, window, cx);
+            }))
+            .into_any_element(),
+            separator().into_any_element(),
+        ];
+        for (i, p) in profiles.iter().enumerate() {
+            let name = p.name.clone();
+            let tag = (default.as_deref() == Some(p.name.as_str())).then(|| "default".to_owned());
+            rows.push(
+                row(("term-menu-profile", i), p.name.clone(), tag)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.model.run_terminal_profile(&name);
+                        this.process_terminal_request();
+                        this.sync_focus(window);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        rows.push(separator().into_any_element());
+        rows.push(
+            row(("term-menu", 1), "Select Default Profile".to_owned(), None)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.model.close_menus();
+                    this.model
+                        .open_palette(crate::palette::PaletteMode::TerminalProfile);
+                    this.sync_focus(window);
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    div()
+                        .id("term-menu-backdrop")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .on_click(cx.listener(|this, _: &ClickEvent, _w, cx| {
+                            this.model.close_menus();
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(top))
+                        .left(px(left))
+                        .w(px(width))
+                        .py_1()
+                        .flex()
+                        .flex_col()
+                        .bg(rgb(theme::MENU_BG()))
+                        .border_1()
+                        .border_color(rgb(theme::BORDER()))
+                        .rounded_md()
+                        .shadow_xl()
+                        .text_color(rgb(theme::TEXT()))
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(crate) fn terminal_side_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let items: Vec<AnyElement> = self
             .terminals
@@ -520,6 +682,7 @@ impl Workbench {
                             }))
                             .child("+"),
                     )
+                    .child(Self::terminal_profiles_button("term-side-profiles", cx))
                     .child(
                         div()
                             .id("term-side-kill")
