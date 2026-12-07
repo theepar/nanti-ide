@@ -581,6 +581,12 @@ impl Model {
                 Ok(())
             }
             InputKind::RenameSymbol(old) => self.rename_symbol_in_file(&old, text),
+            InputKind::Extension(id) => {
+                self.ext_quick = None;
+                self.ext_answers
+                    .push((id, serde_json::json!({ "value": text })));
+                Ok(())
+            }
             InputKind::NewBranch => {
                 let name = text.trim();
                 if name.is_empty() {

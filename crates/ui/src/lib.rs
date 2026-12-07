@@ -645,6 +645,7 @@ pub struct Workbench {
     media_failed: bool,
     image_view: views::media::ImageView,
     custom: views::custom::CustomState,
+    extui: views::extui::ExtUiState,
     commit_card: Option<views::commit_tip::CardAnchor>,
     hover: views::hover::HoverState,
     completion: views::completion::CompletionState,
@@ -707,6 +708,7 @@ impl Workbench {
             media_failed: false,
             image_view: Default::default(),
             custom: Default::default(),
+            extui: Default::default(),
             commit_card: None,
             hover: views::hover::HoverState::default(),
             completion: views::completion::CompletionState::default(),
@@ -3641,6 +3643,9 @@ impl Workbench {
                             }))
                             .child("Commands (Ctrl+Shift+P)"),
                     )
+                    .children(self.ext_status_side(true).into_iter().map(
+                        |(id, text, clickable)| self.ext_status_element(id, text, clickable, cx),
+                    ))
                     .children(self.model.message.clone().map(|m| {
                         div()
                             .text_color(rgb(theme::TEXT_DIM()))
@@ -3662,6 +3667,9 @@ impl Workbench {
                             }))
                             .child(SharedString::from(t.clone()))
                     }))
+                    .children(self.ext_status_side(false).into_iter().map(
+                        |(id, text, clickable)| self.ext_status_element(id, text, clickable, cx),
+                    ))
                     .children(position.map(|p| {
                         div()
                             .id("status-position")
@@ -5374,7 +5382,7 @@ impl Workbench {
                                 .child(if query.is_empty() {
                                     div()
                                         .text_color(rgb(theme::TEXT_DIM()))
-                                        .child(p.placeholder())
+                                        .child(SharedString::from(p.placeholder().to_owned()))
                                 } else {
                                     div()
                                         .whitespace_nowrap()

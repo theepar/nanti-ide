@@ -245,11 +245,28 @@ impl Workbench {
                     }
                 }
                 LangEvent::ApplyEdit { files } => changed |= self.apply_workspace_edit(files),
+                LangEvent::StatusItem(item) => changed |= self.ext_status_changed(item),
+                LangEvent::StatusDispose { id } => {
+                    changed |= self.extui.status.remove(&id).is_some();
+                }
+                LangEvent::QuickShow(q) => {
+                    self.model.show_ext_quick(q);
+                    changed = true;
+                }
+                LangEvent::QuickHide { id } => {
+                    self.model.hide_ext_quick(&id);
+                    changed = true;
+                }
+                LangEvent::Message(m) => {
+                    self.model.message = Some(m);
+                    changed = true;
+                }
                 other @ (LangEvent::CustomOpened { .. } | LangEvent::Webview { .. }) => {
                     changed |= self.pump_custom_event(other);
                 }
             }
         }
+        self.pump_ext_quick();
         changed
     }
 

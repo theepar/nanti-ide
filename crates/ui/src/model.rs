@@ -312,6 +312,10 @@ pub struct Model {
     pub native_dialogs: bool,
     pub terminal_run: Option<String>,
     pub doc_sync_events: Vec<DocSyncEvent>,
+    /// The extension quick pick or input box on screen, by request id.
+    pub ext_quick: Option<String>,
+    /// Answers to extension quick inputs, to be sent to the host: `(request id, answer or null)`.
+    pub ext_answers: Vec<(String, serde_json::Value)>,
     pub ext_query: TextField,
     pub ext_query_focused: bool,
     pub ext_search_debounce: Option<std::time::Instant>,
@@ -382,6 +386,8 @@ impl Model {
             native_dialogs: false,
             terminal_run: None,
             doc_sync_events: Vec::new(),
+            ext_quick: None,
+            ext_answers: Vec::new(),
             ext_query: TextField::default(),
             ext_query_focused: false,
             ext_search_debounce: None,
@@ -1026,6 +1032,7 @@ impl Model {
             PaletteMode::Branches => Palette::branches(&self.scm.branches),
             PaletteMode::LanguageMode => Palette::language_modes(),
             PaletteMode::Input(kind) => Palette::input(kind, ""),
+            PaletteMode::Extension(id) => Palette::extension(id, Vec::new()),
         });
     }
 
@@ -1081,6 +1088,13 @@ impl Model {
             }
             PaletteAction::SetLanguageMode(lang_id) => {
                 self.set_active_language_mode(lang_id);
+                None
+            }
+            PaletteAction::ExtensionPick(index) => {
+                if let Some(id) = self.ext_quick.take() {
+                    self.ext_answers
+                        .push((id, serde_json::json!({ "selected": [index] })));
+                }
                 None
             }
         }

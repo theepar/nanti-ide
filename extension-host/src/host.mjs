@@ -114,6 +114,10 @@ export function createHost({ notify = () => {} } = {}) {
       if (!vscodeApi) throw new Error("host not initialized");
       return { resolved: vscodeApi.resolveExternal(id, approved) };
     },
+    "quickInput.resolve"({ id, result }) {
+      if (!vscodeApi) throw new Error("host not initialized");
+      return { resolved: vscodeApi.resolveQuick(id, result) };
+    },
     shutdown: () => null,
 
     "extension.load"({ path: dir }) {
@@ -161,6 +165,17 @@ export function createHost({ notify = () => {} } = {}) {
     async "commands.execute"({ command, args = [] }) {
       if (!vscodeApi) throw new Error("host not initialized");
       return (await vscodeApi.vscode.commands.executeCommand(command, ...args)) ?? null;
+    },
+
+    // Starts a command and answers at once: a command that opens a quick pick would otherwise hold the host's queue.
+    "commands.fire"({ command, args = [] }) {
+      if (!vscodeApi) throw new Error("host not initialized");
+      activateByEvent(`onCommand:${command}`);
+      void (async () => {
+        for (let i = 0; i < 20 && !vscodeApi.commandTable.has(command); i++) await new Promise((r) => setTimeout(r, 100));
+        await vscodeApi.vscode.commands.executeCommand(command, ...args);
+      })().catch((e) => notify("window.showErrorMessage", { message: String(e?.message ?? e) }));
+      return { started: true };
     },
 
     "workspace.didOpenTextDocument"(params) {
@@ -236,7 +251,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.error("[host] dropped malformed line");
       return;
     }
-    if (msg.method === "env.openExternal.resolve") {
+    if (msg.method === "env.openExternal.resolve" || msg.method === "quickInput.resolve") {
       void host.handle(msg).then(send);
       return;
     }

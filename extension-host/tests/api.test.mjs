@@ -152,3 +152,62 @@ test("quick pick and input box objects exist, tabGroups.close closes nothing", a
   assert.equal(api.vscode.window.createInputBox().password, false);
   assert.equal(await api.vscode.window.tabGroups.close({}), false);
 });
+
+test("showQuickPick asks the IDE and returns the item picked", async () => {
+  const notes = [];
+  const api = createVscode({ notify: (method, params) => notes.push({ method, params }) });
+  const device = { label: "Pixel 8", description: "emulator" };
+  const result = api.vscode.window.showQuickPick(["a", device, { label: "sep", kind: -1 }], { placeHolder: "Pick" });
+  await new Promise((r) => setImmediate(r));
+  const ask = notes.find((n) => n.method === "quickInput.show").params;
+  assert.equal(ask.kind, "pick");
+  assert.equal(ask.placeholder, "Pick");
+  assert.deepEqual(ask.items.map((i) => i.label), ["a", "Pixel 8"]);
+  assert.equal(api.resolveQuick(ask.id, { selected: [1] }), true);
+  assert.equal(await result, device);
+  assert.equal(api.resolveQuick(ask.id, null), false);
+});
+
+test("a dismissed quick pick returns undefined and many picks return an array", async () => {
+  const notes = [];
+  const api = createVscode({ notify: (method, params) => notes.push({ method, params }) });
+  const ids = () => notes.filter((n) => n.method === "quickInput.show").map((n) => n.params.id);
+  const none = api.vscode.window.showQuickPick(["a"]);
+  await new Promise((r) => setImmediate(r));
+  api.resolveQuick(ids()[0], null);
+  assert.equal(await none, undefined);
+  const many = api.vscode.window.showQuickPick(["a", "b"], { canPickMany: true });
+  await new Promise((r) => setImmediate(r));
+  api.resolveQuick(ids()[1], { selected: [0, 1] });
+  assert.deepEqual(await many, ["a", "b"]);
+});
+
+test("showInputBox returns the text and asks again while validation complains", async () => {
+  const notes = [];
+  const api = createVscode({ notify: (method, params) => notes.push({ method, params }) });
+  const shown = () => notes.filter((n) => n.method === "quickInput.show").map((n) => n.params);
+  const result = api.vscode.window.showInputBox({ prompt: "Name", validateInput: (v) => (v.length < 3 ? "too short" : undefined) });
+  await new Promise((r) => setImmediate(r));
+  api.resolveQuick(shown()[0].id, { value: "ab" });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(shown()[1].error, "too short");
+  api.resolveQuick(shown()[1].id, { value: "abc" });
+  assert.equal(await result, "abc");
+});
+
+test("createQuickPick shows through the IDE and fires accept with the selection", async () => {
+  const notes = [];
+  const api = createVscode({ notify: (method, params) => notes.push({ method, params }) });
+  const pick = api.vscode.window.createQuickPick();
+  pick.items = [{ label: "x" }, { label: "y" }];
+  const accepted = [];
+  pick.onDidAccept(() => accepted.push(pick.selectedItems[0].label));
+  pick.show();
+  const ask = notes.find((n) => n.method === "quickInput.show").params;
+  assert.deepEqual(ask.items.map((i) => i.label), ["x", "y"]);
+  api.resolveQuick(ask.id, { selected: [1] });
+  assert.deepEqual(accepted, ["y"]);
+  pick.show();
+  pick.hide();
+  assert.equal(notes.at(-1).method, "quickInput.hide");
+});

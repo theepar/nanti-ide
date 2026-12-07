@@ -371,7 +371,7 @@ test("setContext, status bar item, extensions registry, showWarningMessage", asy
   item.show();
   item.text = "hi";
   item.command = "x.y";
-  assert.deepEqual(notes.at(-1).params, { id: item.id, visible: true, alignment: 2, priority: 5, text: "hi", tooltip: null, command: "x.y", name: null });
+  assert.deepEqual(notes.at(-1).params, { id: item.id, visible: true, alignment: 2, priority: 5, text: "hi", tooltip: null, command: "x.y", arguments: [], name: null });
 
   assert.equal(vscode.extensions.getExtension("pub.name").exports.x, 1);
   assert.equal(vscode.extensions.getExtension("pub.name").isActive, true);

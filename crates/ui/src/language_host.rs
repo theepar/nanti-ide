@@ -64,6 +64,16 @@ pub enum LangCommand {
     WebviewDispose {
         handle: String,
     },
+    /// Runs an extension command without waiting for it: it may open a quick pick and wait for the answer.
+    Execute {
+        command: String,
+        args: Vec<Value>,
+    },
+    /// The user's answer to a quick pick or input box: `{ selected: [index] }`, `{ value }`, or null when dismissed.
+    QuickResolve {
+        id: String,
+        result: Value,
+    },
     Shutdown,
 }
 
@@ -120,6 +130,76 @@ pub enum LangEvent {
         handle: String,
         change: WebviewChange,
     },
+    /// A status bar item an extension created, changed or hid.
+    StatusItem(StatusItem),
+    StatusDispose {
+        id: String,
+    },
+    /// A quick pick or input box an extension wants shown.
+    QuickShow(QuickInput),
+    QuickHide {
+        id: String,
+    },
+    /// An error or information message from an extension.
+    Message(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatusItem {
+    pub id: String,
+    pub visible: bool,
+    pub text: String,
+    pub tooltip: Option<String>,
+    pub command: Option<String>,
+    pub args: Vec<Value>,
+    pub priority: i64,
+    pub alignment_left: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuickItem {
+    pub label: String,
+    pub description: Option<String>,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuickInput {
+    pub id: String,
+    pub input: bool,
+    pub title: Option<String>,
+    pub placeholder: Option<String>,
+    pub prompt: Option<String>,
+    pub value: String,
+    pub error: Option<String>,
+    pub items: Vec<QuickItem>,
+}
+
+fn quick_input(params: &Value) -> Option<QuickInput> {
+    let text = |k: &str| params[k].as_str().map(str::to_owned);
+    Some(QuickInput {
+        id: text("id")?,
+        input: params["kind"].as_str() == Some("input"),
+        title: text("title"),
+        placeholder: text("placeholder"),
+        prompt: text("prompt"),
+        value: text("value").unwrap_or_default(),
+        error: text("error"),
+        items: params["items"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|i| {
+                        Some(QuickItem {
+                            label: i["label"].as_str()?.to_owned(),
+                            description: i["description"].as_str().map(str::to_owned),
+                            detail: i["detail"].as_str().map(str::to_owned),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    })
 }
 
 #[derive(Debug)]
@@ -292,6 +372,37 @@ fn webview_event(method: &str, params: &Value) -> Option<LangEvent> {
             .collect();
         return Some(LangEvent::ApplyEdit { files });
     }
+    match method {
+        "window.statusBarItem" => {
+            return Some(LangEvent::StatusItem(StatusItem {
+                id: params["id"].as_str()?.to_owned(),
+                visible: params["visible"].as_bool().unwrap_or(false),
+                text: params["text"].as_str().unwrap_or_default().to_owned(),
+                tooltip: params["tooltip"].as_str().map(str::to_owned),
+                command: params["command"].as_str().map(str::to_owned),
+                args: params["arguments"].as_array().cloned().unwrap_or_default(),
+                priority: params["priority"].as_i64().unwrap_or(0),
+                alignment_left: params["alignment"].as_i64().unwrap_or(1) == 1,
+            }));
+        }
+        "window.statusBarItem.dispose" => {
+            return Some(LangEvent::StatusDispose {
+                id: params["id"].as_str()?.to_owned(),
+            });
+        }
+        "quickInput.show" => return quick_input(params).map(LangEvent::QuickShow),
+        "quickInput.hide" => {
+            return Some(LangEvent::QuickHide {
+                id: params["id"].as_str()?.to_owned(),
+            });
+        }
+        "window.showErrorMessage"
+        | "window.showWarningMessage"
+        | "window.showInformationMessage" => {
+            return Some(LangEvent::Message(params["message"].as_str()?.to_owned()));
+        }
+        _ => {}
+    }
     let handle = params["handle"]
         .as_str()
         .filter(|h| h.starts_with("custom-"))?;
@@ -440,6 +551,12 @@ fn handle(
             json!({ "handle": handle, "message": message }),
         ),
         LangCommand::WebviewDispose { handle } => ("webview.dispose", json!({ "handle": handle })),
+        LangCommand::Execute { command, args } => {
+            ("commands.fire", json!({ "command": command, "args": args }))
+        }
+        LangCommand::QuickResolve { id, result } => {
+            ("quickInput.resolve", json!({ "id": id, "result": result }))
+        }
         LangCommand::Shutdown => return Ok(None),
     };
     match host.request(method, params) {

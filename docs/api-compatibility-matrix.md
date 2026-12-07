@@ -145,3 +145,10 @@ Opening a `png`, `jpg`, `jpeg`, `gif`, `webp` or `bmp` file shows the picture in
 - `palette::LANGUAGE_LIST` is the one registry: id, name, file patterns. 140+ languages, so no language-support extension is needed for the Select Language Mode picker, the status bar name or the `languageId` sent to extensions.
 - `palette::detect_language` matches by exact file name, then path glob, then longest suffix.
 - Highlighting uses a tree-sitter grammar where one exists; languages without one borrow a close grammar (`syntax::Language::approximate`, colour only, never syntax errors). Formatters, linters and language servers still come from extensions.
+
+## Quick inputs and status bar items from extensions (2026-12-07)
+
+- `window.showQuickPick`, `window.showInputBox` (with `validateInput`), `createQuickPick` and `createInputBox` are drawn by the IDE in the palette box. Host to IDE: `quickInput.show` / `quickInput.hide`; IDE to host: `quickInput.resolve` with `{ selected: [index] }`, `{ value }` or null when dismissed. Not done: multi-select, `onDidChangeValue` while typing, item buttons, separators are dropped.
+- Status bar items of extensions in the language host are shown (left or right, by priority) with `$(icon)` markers removed; a click runs the item's command through `commands.fire`, which answers at once so a command waiting on a quick pick does not block the host.
+- `showErrorMessage` / `showWarningMessage` / `showInformationMessage` from the language host go to the status bar message.
+- Fixture: `tests/fixtures/device-extension` (a "No Device" item that opens a device pick and an input box), checked live.

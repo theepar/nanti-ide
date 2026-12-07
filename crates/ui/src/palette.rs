@@ -1537,6 +1537,8 @@ pub enum PaletteMode {
     Branches,
     LanguageMode,
     Input(InputKind),
+    /// A quick pick an extension asked for; the string is the request id.
+    Extension(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1548,6 +1550,8 @@ pub enum InputKind {
     InstallVsix,
     NewBranch,
     RenameSymbol(String),
+    /// An input box an extension asked for; the string is the request id.
+    Extension(String),
 }
 
 impl InputKind {
@@ -1560,6 +1564,7 @@ impl InputKind {
             InputKind::InstallVsix => "Full path of a .vsix file",
             InputKind::NewBranch => "New branch name",
             InputKind::RenameSymbol(_) => "New name for every whole-word match in this file",
+            InputKind::Extension(_) => "Type a value and press Enter",
         }
     }
 }
@@ -1571,6 +1576,8 @@ pub enum PaletteAction {
     Checkout(String),
     NewBranchPrompt,
     SetLanguageMode(Option<String>),
+    /// The item of an extension quick pick at this position was chosen.
+    ExtensionPick(usize),
     ExtensionCommand {
         id: String,
         label: String,
@@ -1596,6 +1603,8 @@ pub struct Palette {
     pub selected: usize,
     pub error: Option<String>,
     pub loading: bool,
+    /// Text for the empty field, when the mode has none of its own.
+    pub hint: Option<String>,
 }
 
 impl Palette {
@@ -1688,6 +1697,7 @@ impl Palette {
             selected: 0,
             error: None,
             loading: false,
+            hint: None,
         };
         p.refilter();
         p
@@ -1707,6 +1717,21 @@ impl Palette {
             badge: None,
         }));
         Self::build(PaletteMode::Branches, items)
+    }
+
+    /// The items of an extension quick pick: a label and an optional description each.
+    pub fn extension(id: String, items: Vec<(String, Option<String>)>) -> Self {
+        let items = items
+            .into_iter()
+            .enumerate()
+            .map(|(i, (label, detail))| PaletteItem {
+                label,
+                detail,
+                action: PaletteAction::ExtensionPick(i),
+                badge: None,
+            })
+            .collect();
+        Self::build(PaletteMode::Extension(id), items)
     }
 
     pub fn input(kind: InputKind, initial: &str) -> Self {
@@ -1778,13 +1803,17 @@ impl Palette {
             .map(|&i| self.items[i].action.clone())
     }
 
-    pub fn placeholder(&self) -> &'static str {
+    pub fn placeholder(&self) -> &str {
+        if let Some(h) = &self.hint {
+            return h;
+        }
         match &self.mode {
             PaletteMode::Commands => "Type a command",
             PaletteMode::Files => "Type a file name to open",
             PaletteMode::Branches => "Select a branch to switch to",
             PaletteMode::LanguageMode => "Select Language Mode",
             PaletteMode::Input(k) => k.placeholder(),
+            PaletteMode::Extension(_) => "Select an item",
         }
     }
 }

@@ -346,17 +346,124 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
 
   const state = { documents: new Map(), visibleEditors: [], activeEditor: undefined };
 
-  const makeQuickInput = (events, props) => {
+  // Quick picks and input boxes are drawn by the IDE; it answers with `quickInput.resolve`.
+  const quickRequests = new Map();
+  let quickSeq = 0;
+  const QUICK_TIMEOUT_MS = 10 * 60 * 1000;
+  const quickEntry = (i) =>
+    typeof i === "string"
+      ? { label: i }
+      : { label: String(i.label ?? ""), description: i.description === undefined ? undefined : String(i.description), detail: i.detail === undefined ? undefined : String(i.detail) };
+
+  function resolveQuick(id, result) {
+    const answer = quickRequests.get(id);
+    if (!answer) return false;
+    quickRequests.delete(id);
+    answer(result ?? null);
+    return true;
+  }
+
+  function askQuick(payload) {
+    return new Promise((resolve) => {
+      const id = `quick-${++quickSeq}`;
+      const timer = setTimeout(() => {
+        quickRequests.delete(id);
+        notify("quickInput.hide", { id });
+        resolve(null);
+      }, QUICK_TIMEOUT_MS);
+      timer.unref?.();
+      quickRequests.set(id, (answer) => {
+        clearTimeout(timer);
+        resolve(answer);
+      });
+      notify("quickInput.show", { id, ...payload });
+    });
+  }
+
+  async function showQuickPick(items, options = {}) {
+    const list = await items;
+    const shown = (list ?? []).filter((i) => i?.kind !== -1);
+    const answer = await askQuick({
+      kind: "pick",
+      title: options.title,
+      placeholder: options.placeHolder,
+      items: shown.map(quickEntry),
+    });
+    const picked = answer?.selected?.map((i) => shown[i]).filter((i) => i !== undefined) ?? [];
+    if (picked.length === 0) return undefined;
+    return options.canPickMany ? picked : picked[0];
+  }
+
+  async function showInputBox(options = {}) {
+    let error;
+    for (;;) {
+      const answer = await askQuick({
+        kind: "input",
+        title: options.title,
+        prompt: options.prompt,
+        placeholder: options.placeHolder,
+        value: options.value ?? "",
+        password: options.password === true,
+        error,
+      });
+      if (answer?.value === undefined || answer.value === null) return undefined;
+      const message = await options.validateInput?.(answer.value);
+      const text = typeof message === "string" ? message : message?.message;
+      if (!text) return answer.value;
+      error = text;
+    }
+  }
+
+  const makeQuickInput = (events, props, kind) => {
     const own = {};
     for (const name of events) own[name] = new EventEmitter();
+    const id = `quick-${++quickSeq}`;
+    let shownItems = [];
+    let open = false;
+    const close = () => {
+      if (!open) return;
+      open = false;
+      quickRequests.delete(id);
+      notify("quickInput.hide", { id });
+    };
     const input = {
       title: undefined, step: undefined, totalSteps: undefined, enabled: true, busy: false, ignoreFocusOut: false, buttons: [],
       ...props,
-      show() {},
+      show() {
+        open = true;
+        shownItems = kind === "pick" ? input.items.filter((i) => i?.kind !== -1) : [];
+        quickRequests.set(id, (answer) => {
+          open = false;
+          if (!answer) return own.onDidHide?.fire();
+          if (kind === "pick") {
+            const picked = (answer.selected ?? []).map((i) => shownItems[i]).filter((i) => i !== undefined);
+            input.selectedItems = picked;
+            input.activeItems = picked;
+            own.onDidChangeSelection?.fire(picked);
+          } else {
+            input.value = answer.value ?? "";
+            own.onDidChangeValue?.fire(input.value);
+          }
+          own.onDidAccept?.fire();
+        });
+        notify("quickInput.show", {
+          id,
+          kind,
+          title: input.title,
+          placeholder: input.placeholder,
+          prompt: input.prompt,
+          value: input.value,
+          password: input.password === true,
+          error: input.validationMessage,
+          items: shownItems.map(quickEntry),
+        });
+      },
       hide() {
+        close();
         own.onDidHide?.fire();
       },
       dispose() {
+        close();
         for (const e of Object.values(own)) e.dispose();
       },
     };
@@ -818,11 +925,12 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
         source.dispose();
       }
     },
-    // Created and kept, but nothing is shown and no one can accept, so only the events the extension fires itself happen.
+    showQuickPick,
+    showInputBox,
     createQuickPick: () => makeQuickInput(["onDidChangeValue", "onDidAccept", "onDidChangeActive", "onDidChangeSelection", "onDidHide", "onDidTriggerButton", "onDidTriggerItemButton"], {
       items: [], activeItems: [], selectedItems: [], value: "", placeholder: undefined, canSelectMany: false, matchOnDescription: false, matchOnDetail: false,
-    }),
-    createInputBox: () => makeQuickInput(["onDidChangeValue", "onDidAccept", "onDidHide", "onDidTriggerButton"], { value: "", placeholder: undefined, password: false, validationMessage: undefined }),
+    }, "pick"),
+    createInputBox: () => makeQuickInput(["onDidChangeValue", "onDidAccept", "onDidHide", "onDidTriggerButton"], { value: "", placeholder: undefined, prompt: undefined, password: false, validationMessage: undefined }, "input"),
     state: { focused: true, active: true },
     onDidChangeWindowState: emitter("window.onDidChangeWindowState").event,
     onDidChangeTextEditorVisibleRanges: emitter("window.onDidChangeTextEditorVisibleRanges").event,
@@ -850,6 +958,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
           text: String(item.text ?? ""),
           tooltip: item.tooltip === undefined ? null : String(item.tooltip?.value ?? item.tooltip),
           command: typeof item.command === "string" ? item.command : (item.command?.command ?? null),
+          arguments: typeof item.command === "object" && item.command ? (item.command.arguments ?? []) : [],
           name: item.name ?? null,
         });
       return new Proxy(item, {
@@ -1106,6 +1215,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     uriHandlers,
     contextKeys,
     resolveExternal,
+    resolveQuick,
     syncOpenDocument,
     syncChangeDocument,
     syncSaveDocument,
