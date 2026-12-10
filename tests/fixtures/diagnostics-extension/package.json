@@ -1,0 +1,8 @@
+{
+  "name": "sample-lint",
+  "publisher": "nanti-test",
+  "version": "1.0.0",
+  "main": "./extension.js",
+  "engines": { "vscode": "^1.80.0" },
+  "activationEvents": ["onLanguage:plaintext", "onLanguage:markdown"]
+}

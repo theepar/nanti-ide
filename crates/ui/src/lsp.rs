@@ -247,11 +247,15 @@ impl LspServer {
                                 .unwrap_or("Error")
                                 .to_owned();
 
+                            let severity = syntax::Severity::from_lsp(
+                                d.get("severity").and_then(|s| s.as_u64()).unwrap_or(1),
+                            );
                             items.push(Diagnostic {
                                 line,
                                 col,
                                 len,
                                 message,
+                                severity,
                             });
                         }
                     }

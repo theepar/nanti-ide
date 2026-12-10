@@ -221,7 +221,7 @@ impl Workbench {
                 .py_2()
                 .text_size(px(13.))
                 .text_color(rgb(theme::TEXT_DIM()))
-                .child("No syntax problems in the open files. (Syntax check only: no type errors or lints.)")
+                .child("No problems in the open files. (Syntax check, plus what installed extensions report.)")
                 .into_any_element();
         }
         let scrolled = (-f32::from(self.scrolls.problems.offset().y)).max(0.0);
@@ -270,7 +270,16 @@ impl Workbench {
                             this.reveal_cursor();
                             cx.notify();
                         }))
-                        .child(div().text_color(rgb(0xe5534b)).child("✖"))
+                        .child(
+                            div()
+                                .text_color(rgb(crate::severity_color(d.severity)))
+                                .child(match d.severity {
+                                    syntax::Severity::Error => "✖",
+                                    syntax::Severity::Warning => "⚠",
+                                    syntax::Severity::Info => "ℹ",
+                                    syntax::Severity::Hint => "•",
+                                }),
+                        )
                         .child(SharedString::from(d.message.clone()))
                         .child(
                             div()

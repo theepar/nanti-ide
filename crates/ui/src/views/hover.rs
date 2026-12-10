@@ -258,6 +258,14 @@ impl Workbench {
                     changed = true;
                 }
                 LangEvent::Decorations(set) => changed |= self.extui.decorations.set(set),
+                LangEvent::Diagnostics { owner, path, items } => {
+                    self.model.problems.set_ext(owner, path, items);
+                    changed = true;
+                }
+                LangEvent::DiagnosticsClear { owner } => {
+                    self.model.problems.clear_ext(&owner);
+                    changed = true;
+                }
                 LangEvent::DecorationsClear { key } => {
                     changed |= self.extui.decorations.clear_type(&key);
                 }

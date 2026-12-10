@@ -259,3 +259,26 @@ test("TextEditor.edit applies the edits it collects", async () => {
   assert.equal(editor.document.getText(), "HELLO world!");
   assert.equal(notes.find((n) => n.method === "workspace.applyEdit").params.files[0].edits.length, 2);
 });
+
+test("diagnostic collections report to the IDE and getDiagnostics reads them back", () => {
+  const notes = [];
+  const api = createVscode({ notify: (method, params) => notes.push({ method, params }) });
+  const { vscode } = api;
+  const uri = vscode.Uri.file("/w/a.txt");
+  const fired = [];
+  vscode.languages.onDidChangeDiagnostics((e) => fired.push(e.uris.length));
+  const collection = vscode.languages.createDiagnosticCollection("lint");
+  collection.set(uri, [new vscode.Diagnostic(new vscode.Range(1, 2, 1, 6), "bad word", vscode.DiagnosticSeverity.Warning)]);
+  const sent = notes.find((n) => n.method === "diagnostics.set").params;
+  assert.equal(sent.uri, uri.toString());
+  assert.deepEqual(sent.items[0], { s: [1, 2], e: [1, 6], message: "bad word", severity: 1, source: undefined, code: undefined });
+  assert.equal(vscode.languages.getDiagnostics(uri).length, 1);
+  assert.equal(vscode.languages.getDiagnostics().length, 1);
+  collection.delete(uri);
+  assert.deepEqual(notes.at(-1).params.items, []);
+  collection.set(uri, [new vscode.Diagnostic(new vscode.Range(0, 0, 0, 1), "x")]);
+  collection.dispose();
+  assert.equal(notes.at(-1).method, "diagnostics.clear");
+  assert.equal(vscode.languages.getDiagnostics(uri).length, 0);
+  assert.ok(fired.length >= 3);
+});

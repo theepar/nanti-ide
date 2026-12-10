@@ -147,6 +147,15 @@ pub enum LangEvent {
     DecorationsClear {
         key: String,
     },
+    /// What one collection of an extension reports for one file.
+    Diagnostics {
+        owner: String,
+        path: PathBuf,
+        items: Vec<syntax::Diagnostic>,
+    },
+    DiagnosticsClear {
+        owner: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -402,6 +411,42 @@ fn webview_event(method: &str, params: &Value) -> Option<LangEvent> {
         "editor.setDecorations" => {
             return crate::views::decorations::parse_set(params).map(LangEvent::Decorations);
         }
+        "diagnostics.set" => {
+            let pos = |v: &Value| Some((v[0].as_u64()? as usize, v[1].as_u64()? as usize));
+            let items = params["items"]
+                .as_array()?
+                .iter()
+                .filter_map(|d| {
+                    let (start, end) = (pos(&d["s"])?, pos(&d["e"])?);
+                    let len = if end.0 == start.0 {
+                        end.1.saturating_sub(start.1).max(1)
+                    } else {
+                        1000
+                    };
+                    let message = match (d["message"].as_str()?, d["source"].as_str()) {
+                        (m, Some(s)) if !s.is_empty() => format!("{m} [{s}]"),
+                        (m, _) => m.to_owned(),
+                    };
+                    Some(syntax::Diagnostic {
+                        line: start.0,
+                        col: start.1,
+                        len,
+                        message,
+                        severity: syntax::Severity::from_lsp(d["severity"].as_u64()? + 1),
+                    })
+                })
+                .collect();
+            return Some(LangEvent::Diagnostics {
+                owner: params["owner"].as_str()?.to_owned(),
+                path: crate::lsp::uri_to_path(params["uri"].as_str()?)?,
+                items,
+            });
+        }
+        "diagnostics.clear" => {
+            return Some(LangEvent::DiagnosticsClear {
+                owner: params["owner"].as_str()?.to_owned(),
+            });
+        }
         "editor.clearDecorations" => {
             return Some(LangEvent::DecorationsClear {
                 key: params["key"].as_str()?.to_owned(),
@@ -638,6 +683,33 @@ mod tests {
             icon: None,
             contributed_commands: Vec::new(),
         }
+    }
+
+    #[test]
+    fn extension_diagnostics_become_problems_with_severity_and_source() {
+        let params = json!({
+            "owner": "lint-1",
+            "uri": "file:///home/me/a.txt",
+            "items": [
+                { "s": [1, 2], "e": [1, 6], "message": "bad word", "severity": 1, "source": "spell" },
+                { "s": [3, 0], "e": [5, 1], "message": "long", "severity": 0 },
+            ],
+        });
+        let Some(LangEvent::Diagnostics { owner, items, .. }) =
+            webview_event("diagnostics.set", &params)
+        else {
+            panic!("not a diagnostics event");
+        };
+        assert_eq!(owner, "lint-1");
+        assert_eq!(items[0].message, "bad word [spell]");
+        assert_eq!((items[0].line, items[0].col, items[0].len), (1, 2, 4));
+        assert_eq!(items[0].severity, syntax::Severity::Warning);
+        assert_eq!(items[1].severity, syntax::Severity::Error);
+        assert_eq!(items[1].len, 1000);
+        assert!(matches!(
+            webview_event("diagnostics.clear", &json!({ "owner": "lint-1" })),
+            Some(LangEvent::DiagnosticsClear { .. })
+        ));
     }
 
     #[test]

@@ -25,6 +25,8 @@ struct Entry {
 #[derive(Default)]
 pub struct Problems {
     cache: HashMap<PathBuf, Entry>,
+    /// What extensions report, by collection and then by file.
+    ext: HashMap<String, HashMap<PathBuf, Vec<Diagnostic>>>,
     pub files: Vec<ProblemFile>,
 }
 
@@ -71,9 +73,43 @@ impl Problems {
             }
         }
         self.cache.retain(|p, _| live.contains(&p));
+        for (path, items) in self.ext.values().flatten() {
+            if let Some(f) = files
+                .iter_mut()
+                .find(|f| crate::views::decorations::same_file(&f.path, path))
+            {
+                f.items.extend(items.iter().cloned());
+                continue;
+            }
+            let title = tabs
+                .iter()
+                .find(|t| crate::views::decorations::same_file(&t.path, path))
+                .map(|t| t.title.clone())
+                .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| path.display().to_string());
+            files.push(ProblemFile {
+                path: path.clone(),
+                title,
+                items: items.clone(),
+            });
+        }
         let changed = files != self.files;
         self.files = files;
         changed
+    }
+
+    /// Takes what a collection of an extension reports for one file; an empty list drops it.
+    pub fn set_ext(&mut self, owner: String, path: PathBuf, items: Vec<Diagnostic>) {
+        let files = self.ext.entry(owner).or_default();
+        if items.is_empty() {
+            files.remove(&path);
+        } else {
+            files.insert(path, items);
+        }
+    }
+
+    pub fn clear_ext(&mut self, owner: &str) {
+        self.ext.remove(owner);
     }
 
     pub fn update_lsp_diagnostics(
@@ -97,5 +133,45 @@ impl Problems {
             self.files.push(ProblemFile { path, title, items });
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod ext_tests {
+    use super::*;
+    use syntax::Severity;
+
+    fn warning(line: usize) -> Diagnostic {
+        Diagnostic {
+            line,
+            col: 0,
+            len: 3,
+            message: "w".into(),
+            severity: Severity::Warning,
+        }
+    }
+
+    #[test]
+    fn extension_diagnostics_show_up_for_files_that_are_not_open_and_clear_by_collection() {
+        let mut p = Problems::default();
+        p.set_ext(
+            "lint-1".into(),
+            PathBuf::from("c:/w/a.txt"),
+            vec![warning(2)],
+        );
+        p.set_ext(
+            "lint-2".into(),
+            PathBuf::from("C:/w/a.txt"),
+            vec![warning(4)],
+        );
+        assert!(p.refresh(&[], Instant::now(), DEBOUNCE));
+        assert_eq!(p.total(), 2);
+        assert_eq!(p.files.len(), 1);
+        p.clear_ext("lint-1");
+        p.refresh(&[], Instant::now(), DEBOUNCE);
+        assert_eq!(p.total(), 1);
+        p.set_ext("lint-2".into(), PathBuf::from("C:/w/a.txt"), Vec::new());
+        p.refresh(&[], Instant::now(), DEBOUNCE);
+        assert!(p.files.is_empty());
     }
 }

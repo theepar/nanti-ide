@@ -127,6 +127,10 @@ pub fn file_key(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/").to_lowercase()
 }
 
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    file_key(a) == file_key(b)
+}
+
 /// The key of a `file:` uri, with its percent escapes undone and no slash before a drive letter.
 pub fn uri_key(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;

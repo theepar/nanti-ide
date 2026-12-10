@@ -5,12 +5,34 @@ use crate::{Language, MAX_BYTES};
 pub const MAX_DIAGNOSTICS: usize = 200;
 pub const MAX_SYMBOLS: usize = 2_000;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Severity {
+    #[default]
+    Error,
+    Warning,
+    Info,
+    Hint,
+}
+
+impl Severity {
+    /// From the language server protocol's numbers: 1 error, 2 warning, 3 information, 4 hint.
+    pub fn from_lsp(n: u64) -> Self {
+        match n {
+            2 => Self::Warning,
+            3 => Self::Info,
+            4 => Self::Hint,
+            _ => Self::Error,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     pub line: usize,
     pub col: usize,
     pub len: usize,
     pub message: String,
+    pub severity: Severity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +148,7 @@ fn collect_errors(node: Node, source: &str, starts: &[usize], out: &mut Vec<Diag
             col,
             len,
             message,
+            severity: Severity::Error,
         });
         if node.is_error() {
             return;

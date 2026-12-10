@@ -5,7 +5,7 @@ use std::path::Path;
 use tree_sitter_highlight::{HighlightConfiguration, HighlightEvent, Highlighter};
 
 mod analysis;
-pub use analysis::{diagnostics, outline, Diagnostic, Symbol};
+pub use analysis::{diagnostics, outline, Diagnostic, Severity, Symbol};
 
 pub const MAX_BYTES: usize = 1_500_000;
 

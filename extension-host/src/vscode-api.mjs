@@ -1136,11 +1136,23 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     onDidChange: emitter("extensions.onDidChange").event,
   });
 
+  const diagnosticCollections = new Set();
+  let diagnosticSeq = 0;
   // Language features are registered and remembered, but the IDE does not ask these providers for anything yet.
   const languages = {
     getLanguages: async () => [...new Set(Object.values(LANGUAGE_BY_EXT))],
     onDidChangeDiagnostics: emitter("languages.onDidChangeDiagnostics").event,
-    getDiagnostics: () => [],
+    getDiagnostics(uri) {
+      const merged = new Map();
+      for (const c of diagnosticCollections) {
+        for (const [u, list] of c) {
+          if (uri && u.toString() !== uri.toString()) continue;
+          merged.set(u.toString(), { uri: u, list: [...(merged.get(u.toString())?.list ?? []), ...list] });
+        }
+      }
+      if (uri) return merged.get(uri.toString())?.list ?? [];
+      return [...merged.values()].map((e) => [e.uri, e.list]);
+    },
     setLanguageConfiguration: () => new Disposable(),
     createLanguageStatusItem: (id, selector) => ({
       id,
@@ -1156,19 +1168,60 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     }),
     createDiagnosticCollection(name) {
       const store = new Map();
-      return {
+      const owner = `${name ?? "diagnostics"}-${++diagnosticSeq}`;
+      const send = (uri, list) => {
+        notify("diagnostics.set", {
+          owner,
+          uri: uri.toString(),
+          items: (list ?? []).filter((d) => d?.range?.start && d?.range?.end).map((d) => ({
+            s: [d.range.start.line, d.range.start.character],
+            e: [d.range.end.line, d.range.end.character],
+            message: String(d.message ?? ""),
+            severity: typeof d.severity === "number" ? d.severity : 0,
+            source: d.source === undefined ? undefined : String(d.source),
+            code: d.code === undefined ? undefined : String(typeof d.code === "object" ? d.code?.value : d.code),
+          })),
+        });
+        emitter("languages.onDidChangeDiagnostics").fire({ uris: [uri] });
+      };
+      const collection = {
         name,
         set(target, diagnostics) {
-          if (Array.isArray(target)) for (const [uri, list] of target) store.set(uri.toString(), list ?? []);
-          else store.set(target.toString(), diagnostics ?? []);
+          const entries = Array.isArray(target) ? target : [[target, diagnostics]];
+          for (const [uri, list] of entries) {
+            if (list === undefined) {
+              store.delete(uri.toString());
+              send(uri, []);
+            } else {
+              store.set(uri.toString(), { uri, list });
+              send(uri, list);
+            }
+          }
         },
-        get: (uri) => store.get(uri.toString()),
+        get: (uri) => store.get(uri.toString())?.list,
         has: (uri) => store.has(uri.toString()),
-        delete: (uri) => store.delete(uri.toString()),
-        clear: () => store.clear(),
-        forEach() {},
-        dispose: () => store.clear(),
+        delete(uri) {
+          if (store.delete(uri.toString())) send(uri, []);
+        },
+        clear() {
+          const uris = [...store.values()].map((e) => e.uri);
+          store.clear();
+          notify("diagnostics.clear", { owner });
+          if (uris.length) emitter("languages.onDidChangeDiagnostics").fire({ uris });
+        },
+        forEach(callback, thisArg) {
+          for (const { uri, list } of store.values()) callback.call(thisArg, uri, list, collection);
+        },
+        dispose() {
+          collection.clear();
+          diagnosticCollections.delete(collection);
+        },
+        [Symbol.iterator]: function* () {
+          for (const { uri, list } of store.values()) yield [uri, list];
+        },
       };
+      diagnosticCollections.add(collection);
+      return collection;
     },
   };
   for (const kind of LANGUAGE_PROVIDER_KINDS) {

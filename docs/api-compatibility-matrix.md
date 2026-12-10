@@ -171,3 +171,10 @@ Opening a `png`, `jpg`, `jpeg`, `gif`, `webp` or `bmp` file shows the picture in
 - Not drawn: `before` text, gutter icons, overview ruler marks, hover messages, `rangeBehavior`, and positions follow edits only when the extension sets them again (they do, on change events).
 - `TextEditor.edit`, `registerTextEditorCommand`'s edit builder, `options`, `viewColumn`, `revealRange`, `show` and `hide` now exist on the editor object; edits go through `workspace.applyEdit`.
 - Fixture: `tests/fixtures/decoration-extension` marks `TODO` with a box, tints the line and adds a note after it, checked live while typing.
+
+## Diagnostics from extensions (2026-12-10)
+
+- `languages.createDiagnosticCollection` reports to the IDE: `diagnostics.set { owner, uri, items: [{ s, e, message, severity, source, code }] }` per file (an empty list drops the file) and `diagnostics.clear { owner }` when a collection is cleared or disposed. `languages.getDiagnostics` reads the collections back, `onDidChangeDiagnostics` fires on every change, and collections are iterable.
+- The IDE merges them with the built-in syntax check in the Problems panel (also for files that are not open), the status bar count, and squiggles under the range, coloured by severity (error red, warning yellow, information blue, hint grey; the line number turns red for errors). A message shows its source as `[source]`. The language server diagnostics now carry their severity too.
+- Not done: related information, tags (unnecessary, deprecated), code actions for a diagnostic, and a hover over a squiggle.
+- Fixture: `tests/fixtures/diagnostics-extension` (a word linter), checked live.

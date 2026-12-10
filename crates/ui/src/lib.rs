@@ -523,6 +523,15 @@ fn col_at_x(window: &Window, line: &str, x: Pixels) -> usize {
     line.chars().count()
 }
 
+fn severity_color(severity: syntax::Severity) -> u32 {
+    match severity {
+        syntax::Severity::Error => 0xe5534b,
+        syntax::Severity::Warning => 0xcca700,
+        syntax::Severity::Info => 0x3794ff,
+        syntax::Severity::Hint => 0x888888,
+    }
+}
+
 fn hsla_of(rgba: u32) -> gpui::Hsla {
     gpui::Rgba {
         r: ((rgba >> 24) & 0xff) as f32 / 255.0,
@@ -3259,7 +3268,7 @@ impl Workbench {
                             .problems
                             .files
                             .iter()
-                            .find(|f| f.path == t.path)
+                            .find(|f| views::decorations::same_file(&f.path, &t.path))
                             .map(|f| f.items.clone())
                     })
                     .unwrap_or_default();
@@ -3319,7 +3328,9 @@ impl Workbench {
                         let deco_after = attached_text(&decos);
                         let (ls, le) = (buf.line_start(n), buf.line_end(n));
                         let line_num = n + 1;
-                        let has_error = active_problems.iter().any(|d| d.line == n);
+                        let has_error = active_problems
+                            .iter()
+                            .any(|d| d.line == n && d.severity == syntax::Severity::Error);
                         let is_active_line = focused && n == cursor_line;
                         let mut row = div()
                             .relative()
@@ -3388,7 +3399,7 @@ impl Workbench {
                                     .left(px(gutter) + x1)
                                     .w(x2 - x1)
                                     .h(px(2.))
-                                    .bg(rgb(0xe5534b)),
+                                    .bg(rgb(severity_color(d.severity))),
                             );
                         }
                         if editor.has_selection() && sel.end >= ls && sel.start <= le {
