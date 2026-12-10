@@ -214,3 +214,48 @@ test("createQuickPick shows through the IDE and fires accept with the selection"
   pick.hide();
   assert.equal(notes.at(-1).method, "quickInput.hide");
 });
+
+test("setDecorations tells the IDE the style and the ranges, and disposing the type clears them", () => {
+  const notes = [];
+  const api = createVscode({ notify: (method, params) => notes.push({ method, params }) });
+  const { vscode } = api;
+  api.syncOpenDocument({ uri: "file:///w/a.txt", text: "hello world\nsecond" });
+  const type = vscode.window.createTextEditorDecorationType({
+    backgroundColor: "#ff000033",
+    fontWeight: "bold",
+    textDecoration: "underline",
+    isWholeLine: true,
+    after: { color: new vscode.ThemeColor("editorError.foreground"), margin: "0 0 0 1em" },
+  });
+  const editor = vscode.window.activeTextEditor;
+  editor.setDecorations(type, [
+    new vscode.Range(0, 0, 0, 5),
+    { range: new vscode.Range(1, 0, 1, 6), renderOptions: { after: { contentText: "  oops" } } },
+  ]);
+  const sent = notes.find((n) => n.method === "editor.setDecorations").params;
+  assert.equal(sent.uri, "file:///w/a.txt");
+  assert.equal(sent.key, type.key);
+  assert.equal(sent.style.background, "#ff000033");
+  assert.equal(sent.style.bold, true);
+  assert.equal(sent.style.underline, true);
+  assert.equal(sent.style.wholeLine, true);
+  assert.deepEqual(sent.ranges[0], { s: [0, 0], e: [0, 5] });
+  assert.equal(sent.ranges[1].after.text, "  oops");
+  assert.equal(sent.ranges[1].after.color, "theme:editorError.foreground");
+  type.dispose();
+  assert.deepEqual(notes.at(-1), { method: "editor.clearDecorations", params: { key: type.key } });
+});
+
+test("TextEditor.edit applies the edits it collects", async () => {
+  const notes = [];
+  const api = createVscode({ notify: (method, params) => notes.push({ method, params }) });
+  api.syncOpenDocument({ uri: "file:///w/a.txt", text: "hello world" });
+  const editor = api.vscode.window.activeTextEditor;
+  const done = await editor.edit((b) => {
+    b.replace(new api.vscode.Range(0, 0, 0, 5), "HELLO");
+    b.insert(new api.vscode.Position(0, 11), "!");
+  });
+  assert.equal(done, true);
+  assert.equal(editor.document.getText(), "HELLO world!");
+  assert.equal(notes.find((n) => n.method === "workspace.applyEdit").params.files[0].edits.length, 2);
+});

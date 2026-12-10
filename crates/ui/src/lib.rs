@@ -523,13 +523,83 @@ fn col_at_x(window: &Window, line: &str, x: Pixels) -> usize {
     line.chars().count()
 }
 
-fn line_element(text: &str, spans: Option<&[LineSpan]>) -> AnyElement {
-    let shown = SharedString::from(display_text(text));
-    let Some(spans) = spans.filter(|s| !s.is_empty()) else {
-        return div().child(shown).into_any_element();
+fn hsla_of(rgba: u32) -> gpui::Hsla {
+    gpui::Rgba {
+        r: ((rgba >> 24) & 0xff) as f32 / 255.0,
+        g: ((rgba >> 16) & 0xff) as f32 / 255.0,
+        b: ((rgba >> 8) & 0xff) as f32 / 255.0,
+        a: (rgba & 0xff) as f32 / 255.0,
+    }
+    .into()
+}
+
+/// The style of a decoration for the text itself: colour, weight, slant, underline and strike-through.
+fn decoration_text_style(d: &views::decorations::LineDeco) -> Option<HighlightStyle> {
+    let s = &d.style;
+    if s.color.is_none() && !s.bold && !s.italic && !s.underline && !s.strike {
+        return None;
+    }
+    let line = |c: Option<u32>| gpui::UnderlineStyle {
+        thickness: px(1.),
+        color: c.map(hsla_of),
+        wavy: false,
     };
+    Some(HighlightStyle {
+        color: s.color.map(hsla_of),
+        font_weight: s.bold.then_some(FontWeight::BOLD),
+        font_style: s.italic.then_some(gpui::FontStyle::Italic),
+        underline: s.underline.then(|| line(s.color)),
+        strikethrough: s.strike.then(|| gpui::StrikethroughStyle {
+            thickness: px(1.),
+            color: s.color.map(hsla_of),
+        }),
+        ..Default::default()
+    })
+}
+
+/// The text an extension shows after a range, as small elements at the end of the line.
+fn attached_text(decos: &[&views::decorations::LineDeco]) -> Vec<AnyElement> {
+    decos
+        .iter()
+        .filter_map(|d| d.after.as_deref())
+        .map(|a| {
+            let mut t = div()
+                .flex_none()
+                .whitespace_nowrap()
+                .pl(px(16.))
+                .text_color(a.color.map_or(rgb(theme::TEXT_DIM()).into(), hsla_of))
+                .when(a.bold, |d| d.font_weight(FontWeight::BOLD))
+                .when(a.italic, |d| d.italic());
+            if let Some(bg) = a.background {
+                t = t.bg(rgba(bg));
+            }
+            t.child(SharedString::from(a.text.clone()))
+                .into_any_element()
+        })
+        .collect()
+}
+
+fn line_element(
+    text: &str,
+    spans: Option<&[LineSpan]>,
+    decos: &[&views::decorations::LineDeco],
+) -> AnyElement {
+    let shown = SharedString::from(display_text(text));
+    let spans = spans.filter(|s| !s.is_empty()).unwrap_or(&[]);
+    let styled: Vec<(Range<usize>, HighlightStyle)> = decos
+        .iter()
+        .filter_map(|d| {
+            let style = decoration_text_style(d)?;
+            let byte = |col: usize| char_range_to_bytes(text, col..col).start;
+            let range = byte(d.from)..d.to.map_or(text.len(), byte);
+            (range.start < range.end).then_some((range, style))
+        })
+        .collect();
+    if spans.is_empty() && styled.is_empty() {
+        return div().child(shown).into_any_element();
+    }
     let shift = |b: usize| b + 3 * text[..b.min(text.len())].matches('\t').count();
-    let mut highlights: Vec<(Range<usize>, HighlightStyle)> = spans
+    let mut layers: Vec<(Range<usize>, HighlightStyle)> = spans
         .iter()
         .filter(|s| {
             s.range.end <= text.len()
@@ -542,10 +612,39 @@ fn line_element(text: &str, spans: Option<&[LineSpan]>) -> AnyElement {
                 font_weight: (s.token == Token::Heading).then_some(FontWeight::BOLD),
                 ..Default::default()
             };
-            (shift(s.range.start)..shift(s.range.end), style)
+            (s.range.clone(), style)
         })
         .collect();
-    highlights.sort_by_key(|(r, _)| r.start);
+    layers.sort_by_key(|(r, _)| r.start);
+    let mut highlights: Vec<(Range<usize>, HighlightStyle)> = if styled.is_empty() {
+        layers
+    } else {
+        let mut cuts: Vec<usize> = layers
+            .iter()
+            .chain(&styled)
+            .flat_map(|(r, _)| [r.start, r.end])
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut out = Vec::new();
+        for w in cuts.windows(2) {
+            let mut style = HighlightStyle::default();
+            let mut any = false;
+            for (r, st) in layers.iter().chain(&styled) {
+                if r.start <= w[0] && w[1] <= r.end {
+                    style = style.highlight(*st);
+                    any = true;
+                }
+            }
+            if any {
+                out.push((w[0]..w[1], style));
+            }
+        }
+        out
+    };
+    for (r, _) in &mut highlights {
+        *r = shift(r.start)..shift(r.end);
+    }
     StyledText::new(shown)
         .with_highlights(highlights)
         .into_any_element()
@@ -913,7 +1012,13 @@ impl Workbench {
             self.hover = views::hover::HoverState::default();
             self.custom = views::custom::CustomState::default();
             self.completion = views::completion::CompletionState::default();
+            self.extui.decorations = Default::default();
             return;
+        }
+        if let DocSyncEvent::Close { uri } = ev
+            && let Some(key) = views::decorations::uri_key(uri)
+        {
+            self.extui.decorations.clear_file(&key);
         }
         if self.hover.host.is_none()
             && matches!(ev, DocSyncEvent::Open { .. })
@@ -3177,9 +3282,41 @@ impl Workbench {
                 let sel = editor.selection();
                 let (cursor_line, cursor_col) = editor.line_col();
                 let focused = self.focus.is_focused(window);
+                let deco_file = active_tab
+                    .filter(|_| !self.extui.decorations.is_empty())
+                    .map(|t| views::decorations::file_key(&t.path));
                 let rows: Vec<AnyElement> = (first..last)
                     .map(|n| {
                         let text = buf.line_text(n);
+                        let decos = deco_file
+                            .as_deref()
+                            .map(|f| self.extui.decorations.for_line(f, n))
+                            .unwrap_or_default();
+                        let deco_boxes: Vec<AnyElement> = decos
+                            .iter()
+                            .filter(|d| d.style.background.is_some() || d.style.border.is_some())
+                            .map(|d| {
+                                let len = text.chars().count();
+                                let from = d.from.min(len);
+                                let to = d.to.map_or(len, |t| t.min(len)).max(from);
+                                let x1 = x_of_col(window, &text, from);
+                                let x2 = x_of_col(window, &text, to);
+                                let mut b = div().absolute().top_0().h(px(LINE_HEIGHT));
+                                b = if d.style.whole_line {
+                                    b.left(px(gutter)).right_0()
+                                } else {
+                                    b.left(px(gutter) + x1).w((x2 - x1).max(px(2.)))
+                                };
+                                if let Some(c) = d.style.background {
+                                    b = b.bg(rgba(c));
+                                }
+                                if let Some(c) = d.style.border {
+                                    b = b.border_1().border_color(rgba(c));
+                                }
+                                b.into_any_element()
+                            })
+                            .collect();
+                        let deco_after = attached_text(&decos);
                         let (ls, le) = (buf.line_start(n), buf.line_end(n));
                         let line_num = n + 1;
                         let has_error = active_problems.iter().any(|d| d.line == n);
@@ -3207,10 +3344,13 @@ impl Workbench {
                                     }))
                                     .child(SharedString::from(line_num.to_string())),
                             )
+                            .children(deco_boxes)
                             .child(div().whitespace_nowrap().child(line_element(
                                 &text,
                                 hl.as_ref().and_then(|h| h.get(n)).map(|v| v.as_slice()),
-                            )));
+                                &decos,
+                            )))
+                            .children(deco_after);
                         let first_match = find_matches.partition_point(|m| m.end <= ls);
                         for (k, m) in find_matches.iter().enumerate().skip(first_match) {
                             if m.start > le {

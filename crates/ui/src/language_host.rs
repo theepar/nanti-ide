@@ -142,6 +142,11 @@ pub enum LangEvent {
     },
     /// An error or information message from an extension.
     Message(String),
+    /// What a decoration type now draws on one file.
+    Decorations(crate::views::decorations::DecorationSet),
+    DecorationsClear {
+        key: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -392,6 +397,14 @@ fn webview_event(method: &str, params: &Value) -> Option<LangEvent> {
         "window.statusBarItem.dispose" => {
             return Some(LangEvent::StatusDispose {
                 id: params["id"].as_str()?.to_owned(),
+            });
+        }
+        "editor.setDecorations" => {
+            return crate::views::decorations::parse_set(params).map(LangEvent::Decorations);
+        }
+        "editor.clearDecorations" => {
+            return Some(LangEvent::DecorationsClear {
+                key: params["key"].as_str()?.to_owned(),
             });
         }
         "quickInput.show" => return quick_input(params).map(LangEvent::QuickShow),

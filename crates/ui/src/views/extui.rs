@@ -12,6 +12,7 @@ use crate::{Workbench, theme};
 #[derive(Default)]
 pub(crate) struct ExtUiState {
     pub(crate) status: BTreeMap<String, StatusItem>,
+    pub(crate) decorations: crate::views::decorations::Decorations,
 }
 
 /// Status bar text without its `$(icon)` markers.

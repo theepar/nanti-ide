@@ -472,6 +472,68 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
     for (const name of events) input[name] = own[name].event;
     return input;
   };
+  const colorOf = (c) => (c && typeof c === "object" && typeof c.id === "string" ? `theme:${c.id}` : typeof c === "string" ? c : undefined);
+  const borderColorOf = (o) => colorOf(o.borderColor) ?? (typeof o.border === "string" ? o.border.trim().split(/\s+/).at(-1) : undefined);
+  const textStyleOf = (o = {}) => ({
+    color: colorOf(o.color),
+    background: colorOf(o.backgroundColor),
+    italic: o.fontStyle === "italic" || undefined,
+    bold: o.fontWeight === "bold" || Number(o.fontWeight) >= 600 || undefined,
+    underline: /underline/.test(o.textDecoration ?? "") || undefined,
+    strike: /line-through/.test(o.textDecoration ?? "") || undefined,
+    border: borderColorOf(o),
+  });
+  const attachmentOf = (o) => (o && typeof o.contentText === "string" ? { text: o.contentText, ...textStyleOf(o) } : undefined);
+  const variantOf = (o = {}) => ({ ...o.light, ...o, ...o.dark });
+  function decorationStyle(options) {
+    const o = variantOf(options);
+    return { ...textStyleOf(o), wholeLine: o.isWholeLine === true || undefined, before: attachmentOf(variantOf(o.before)), after: attachmentOf(variantOf(o.after)) };
+  }
+  const point = (p) => [p.line, p.character];
+  function editBuilder(uri, edit) {
+    return {
+      replace: (where, text) => edit.replace(uri, where.start ? where : new types.Range(where, where), text),
+      insert: (pos, text) => edit.insert(uri, pos, text),
+      delete: (range) => edit.delete(uri, range),
+      setEndOfLine() {},
+    };
+  }
+  function makeEditor(doc) {
+    const editor = {
+      document: doc,
+      selection: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+      selections: [],
+      visibleRanges: [],
+      options: { tabSize: 4, insertSpaces: true },
+      viewColumn: 1,
+      setDecorations(type, ranges = []) {
+        const typeStyle = type?.options ?? {};
+        const own = variantOf(typeStyle);
+        const out = [];
+        for (const r of ranges) {
+          const range = r?.range ?? r;
+          if (!range?.start || !range?.end) continue;
+          const entry = { s: point(range.start), e: point(range.end) };
+          const render = variantOf(r.renderOptions);
+          const after = attachmentOf({ ...variantOf(own.after), ...variantOf(render.after) });
+          const before = attachmentOf({ ...variantOf(own.before), ...variantOf(render.before) });
+          if (after) entry.after = after;
+          if (before) entry.before = before;
+          out.push(entry);
+        }
+        notify("editor.setDecorations", { uri: doc.uri.toString(), key: type?.key, style: decorationStyle(typeStyle), ranges: out });
+      },
+      async edit(callback) {
+        const edit = new types.WorkspaceEdit();
+        callback(editBuilder(doc.uri, edit));
+        return workspace.applyEdit(edit);
+      },
+      revealRange() {},
+      show() {},
+      hide() {},
+    };
+    return editor;
+  }
   let decorationSeq = 0;
   let termSeq = 0;
   const terminals = [];
@@ -487,12 +549,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
       text,
     });
     state.documents.set(key, doc);
-    state.activeEditor = {
-      document: doc,
-      selection: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-      selections: [],
-      visibleRanges: [],
-    };
+    state.activeEditor = makeEditor(doc);
     state.visibleEditors = [state.activeEditor];
     emitter("onDidOpenTextDocument").fire(doc);
     emitter("onDidChangeActiveTextEditor").fire(state.activeEditor);
@@ -589,7 +646,9 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
       commandTable.set(id, (...args) => {
         const editor = state.activeEditor;
         if (!editor) return undefined;
-        return handler.call(thisArg, editor, { replace() {}, insert() {}, delete() {}, setEndOfLine() {} }, ...args);
+        const edit = new types.WorkspaceEdit();
+        const result = handler.call(thisArg, editor, editBuilder(editor.document.uri, edit), ...args);
+        return Promise.resolve(result).then((value) => (edit.size ? workspace.applyEdit(edit).then(() => value) : value));
       });
       return new Disposable(() => commandTable.delete(id));
     },
@@ -914,10 +973,9 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
       notify("window.showInformationMessage", { message: String(message) });
       return Promise.resolve(undefined);
     },
-    // Decorations are accepted and kept, but nothing is drawn in the editor yet.
     createTextEditorDecorationType(options) {
       const key = `decoration-${++decorationSeq}`;
-      return { key, options, dispose() {} };
+      return { key, options, dispose: () => notify("editor.clearDecorations", { key }) };
     },
     async withProgress(options, task) {
       const source = new (makeCancellation(EventEmitter))();

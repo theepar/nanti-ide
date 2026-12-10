@@ -257,6 +257,10 @@ impl Workbench {
                     self.model.hide_ext_quick(&id);
                     changed = true;
                 }
+                LangEvent::Decorations(set) => changed |= self.extui.decorations.set(set),
+                LangEvent::DecorationsClear { key } => {
+                    changed |= self.extui.decorations.clear_type(&key);
+                }
                 LangEvent::Message(m) => {
                     self.model.message = Some(m);
                     changed = true;

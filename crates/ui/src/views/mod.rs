@@ -2,6 +2,7 @@ pub(crate) mod chrome;
 pub(crate) mod commit_tip;
 pub(crate) mod completion;
 pub(crate) mod custom;
+pub(crate) mod decorations;
 pub(crate) mod extensions;
 pub(crate) mod extui;
 pub(crate) mod hover;
