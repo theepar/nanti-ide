@@ -59,7 +59,23 @@ impl Model {
                 .collect();
             Palette::extension(q.id.clone(), items)
         };
+        if q.multi && !q.input {
+            palette.make_multi(
+                q.items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, i)| i.picked)
+                    .map(|(n, _)| n),
+            );
+        }
         palette.hint = q.placeholder.or(q.prompt).or(q.title);
+        if palette.is_multi() {
+            let base = palette
+                .hint
+                .take()
+                .unwrap_or_else(|| "Select items".to_owned());
+            palette.hint = Some(format!("{base} (Space ticks, Enter confirms)"));
+        }
         palette.error = q.error;
         self.palette = Some(palette);
         self.ext_quick = Some(q.id);
@@ -154,6 +170,12 @@ impl Workbench {
         for (id, result) in std::mem::take(&mut self.model.ext_answers) {
             self.hover_forward(LangCommand::QuickResolve { id, result });
         }
+        for command in std::mem::take(&mut self.model.ext_commands) {
+            self.hover_forward(LangCommand::Execute {
+                command,
+                args: Vec::new(),
+            });
+        }
     }
 }
 
@@ -171,16 +193,19 @@ mod tests {
             prompt: None,
             value: String::new(),
             error: None,
+            multi: false,
             items: vec![
                 QuickItem {
                     label: "Pixel 8".into(),
                     description: Some("emulator".into()),
                     detail: None,
+                    picked: false,
                 },
                 QuickItem {
                     label: "Chrome".into(),
                     description: None,
                     detail: None,
+                    picked: true,
                 },
             ],
         }
@@ -209,6 +234,41 @@ mod tests {
         assert!(m.ext_quick.is_none());
         m.ext_quick_dismissed();
         assert_eq!(m.ext_answers.len(), 1);
+    }
+
+    #[test]
+    fn a_pick_that_takes_several_answers_with_every_ticked_item() {
+        let mut m = Model::new(std::env::temp_dir());
+        let mut q = pick("quick-1");
+        q.multi = true;
+        m.show_ext_quick(q);
+        let p = m.palette.as_mut().unwrap();
+        assert!(p.is_multi());
+        assert!(p.placeholder().ends_with("(Space ticks, Enter confirms)"));
+        assert!(!p.is_ticked(0) && p.is_ticked(1));
+        p.toggle_selected();
+        p.move_selection(1);
+        p.toggle_selected();
+        p.toggle_selected();
+        assert_eq!(p.ticked(), vec![0, 1]);
+        m.accept_palette();
+        assert_eq!(
+            m.ext_answers,
+            vec![(
+                "quick-1".to_owned(),
+                serde_json::json!({ "selected": [0, 1] })
+            )]
+        );
+        assert!(m.palette.is_none() && m.ext_quick.is_none());
+    }
+
+    #[test]
+    fn a_palette_command_without_a_panel_runs_in_the_language_host() {
+        let mut m = Model::new(std::env::temp_dir());
+        let tabs = m.tabs.len();
+        m.execute_extension_command("dev.select", "Devices: Select", None, None);
+        assert_eq!(m.ext_commands, vec!["dev.select".to_owned()]);
+        assert_eq!(m.tabs.len(), tabs);
     }
 
     #[test]

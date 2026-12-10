@@ -6,6 +6,9 @@
   "engines": { "vscode": "^1.80.0" },
   "activationEvents": ["onLanguage:plaintext", "onLanguage:markdown"],
   "contributes": {
-    "commands": [{ "command": "nantiDevices.select", "title": "Devices: Select a device" }]
+    "commands": [
+      { "command": "nantiDevices.select", "title": "Devices: Select a device" },
+      { "command": "nantiDevices.selectMany", "title": "Devices: Select several devices" }
+    ]
   }
 }

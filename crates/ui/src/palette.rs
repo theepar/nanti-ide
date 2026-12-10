@@ -1608,6 +1608,8 @@ pub struct Palette {
     pub loading: bool,
     /// Text for the empty field, when the mode has none of its own.
     pub hint: Option<String>,
+    /// The items ticked in a pick that takes several, by position in the list the extension gave.
+    multi: Option<std::collections::BTreeSet<usize>>,
 }
 
 impl Palette {
@@ -1701,6 +1703,7 @@ impl Palette {
             error: None,
             loading: false,
             hint: None,
+            multi: None,
         };
         p.refilter();
         p
@@ -1735,6 +1738,42 @@ impl Palette {
             })
             .collect();
         Self::build(PaletteMode::Extension(id), items)
+    }
+
+    /// Lets the pick take several items, with some already ticked.
+    pub fn make_multi(&mut self, picked: impl IntoIterator<Item = usize>) {
+        self.multi = Some(picked.into_iter().collect());
+    }
+
+    pub fn is_multi(&self) -> bool {
+        self.multi.is_some()
+    }
+
+    /// Ticks or unticks the highlighted item of a pick that takes several.
+    pub fn toggle_selected(&mut self) {
+        let Some(&item) = self.filtered.get(self.selected) else {
+            return;
+        };
+        if let Some(set) = self.multi.as_mut()
+            && !set.remove(&item)
+        {
+            set.insert(item);
+        }
+    }
+
+    /// Whether the result at this position of the shown list is ticked.
+    pub fn is_ticked(&self, result: usize) -> bool {
+        match (&self.multi, self.filtered.get(result)) {
+            (Some(set), Some(item)) => set.contains(item),
+            _ => false,
+        }
+    }
+
+    pub fn ticked(&self) -> Vec<usize> {
+        self.multi
+            .as_ref()
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default()
     }
 
     pub fn terminal_profiles(names: Vec<String>) -> Self {

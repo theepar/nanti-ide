@@ -176,10 +176,13 @@ test("a dismissed quick pick returns undefined and many picks return an array", 
   await new Promise((r) => setImmediate(r));
   api.resolveQuick(ids()[0], null);
   assert.equal(await none, undefined);
-  const many = api.vscode.window.showQuickPick(["a", "b"], { canPickMany: true });
+  const many = api.vscode.window.showQuickPick(["a", { label: "b", picked: true }], { canPickMany: true });
   await new Promise((r) => setImmediate(r));
+  const asked = notes.filter((n) => n.method === "quickInput.show")[1].params;
+  assert.equal(asked.multi, true);
+  assert.deepEqual(asked.items.map((i) => i.picked), [false, true]);
   api.resolveQuick(ids()[1], { selected: [0, 1] });
-  assert.deepEqual(await many, ["a", "b"]);
+  assert.deepEqual((await many).map((i) => i.label ?? i), ["a", "b"]);
 });
 
 test("showInputBox returns the text and asks again while validation complains", async () => {

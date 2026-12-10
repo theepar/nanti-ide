@@ -19,5 +19,12 @@ exports.activate = (context) => {
       const name = await vscode.window.showInputBox({ prompt: "Name for this run", value: pick.label });
       item.text = `$(device-mobile) ${name || pick.label}`;
     }),
+    vscode.commands.registerCommand("nantiDevices.selectMany", async () => {
+      const picks = await vscode.window.showQuickPick(
+        devices.map((d, i) => ({ ...d, picked: i === 1 })),
+        { placeHolder: "Select devices", canPickMany: true },
+      );
+      if (picks) item.text = `$(device-mobile) ${picks.map((p) => p.label).join("+")}`;
+    }),
   );
 };

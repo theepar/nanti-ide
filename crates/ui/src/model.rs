@@ -322,6 +322,8 @@ pub struct Model {
     pub ext_quick: Option<String>,
     /// Answers to extension quick inputs, to be sent to the host: `(request id, answer or null)`.
     pub ext_answers: Vec<(String, serde_json::Value)>,
+    /// Commands picked from the palette that the language host has yet to run.
+    pub ext_commands: Vec<String>,
     pub ext_query: TextField,
     pub ext_query_focused: bool,
     pub ext_search_debounce: Option<std::time::Instant>,
@@ -394,6 +396,7 @@ impl Model {
             doc_sync_events: Vec::new(),
             ext_quick: None,
             ext_answers: Vec::new(),
+            ext_commands: Vec::new(),
             ext_query: TextField::default(),
             ext_query_focused: false,
             ext_search_debounce: None,
@@ -1059,6 +1062,16 @@ impl Model {
     }
 
     pub fn accept_palette(&mut self) -> Option<Command> {
+        if let Some(p) = self.palette.as_ref()
+            && p.is_multi()
+            && let Some(id) = self.ext_quick.take()
+        {
+            let selected = p.ticked();
+            self.palette = None;
+            self.ext_answers
+                .push((id, serde_json::json!({ "selected": selected })));
+            return None;
+        }
         let action = self.palette.as_ref()?.selected_action();
         if let Some(PaletteAction::Submit(kind, text)) = &action {
             match self.submit_input(kind.clone(), text) {
@@ -1390,17 +1403,17 @@ impl Model {
 
     pub fn execute_extension_command(
         &mut self,
-        _id: &str,
+        id: &str,
         label: &str,
         ext_dir: Option<&Path>,
         view_type: Option<&str>,
     ) {
         self.message = Some(format!("Running {label}"));
-        if let Some(dir) = ext_dir
-            && let Some(vt) = view_type
-        {
-            self.use_as_panel_extension(dir, vt);
-        }
+        let (Some(dir), Some(vt)) = (ext_dir, view_type) else {
+            self.ext_commands.push(id.to_owned());
+            return;
+        };
+        self.use_as_panel_extension(dir, vt);
         self.open_extension_tab();
     }
 

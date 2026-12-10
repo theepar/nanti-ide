@@ -352,8 +352,8 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
   const QUICK_TIMEOUT_MS = 10 * 60 * 1000;
   const quickEntry = (i) =>
     typeof i === "string"
-      ? { label: i }
-      : { label: String(i.label ?? ""), description: i.description === undefined ? undefined : String(i.description), detail: i.detail === undefined ? undefined : String(i.detail) };
+      ? { label: i, picked: false }
+      : { label: String(i.label ?? ""), description: i.description === undefined ? undefined : String(i.description), detail: i.detail === undefined ? undefined : String(i.detail), picked: i.picked === true };
 
   function resolveQuick(id, result) {
     const answer = quickRequests.get(id);
@@ -387,6 +387,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
       kind: "pick",
       title: options.title,
       placeholder: options.placeHolder,
+      multi: options.canPickMany === true,
       items: shown.map(quickEntry),
     });
     const picked = answer?.selected?.map((i) => shown[i]).filter((i) => i !== undefined) ?? [];
@@ -451,6 +452,7 @@ export function createVscode({ workspaceFolders = [], notify, settings = {}, get
           kind,
           title: input.title,
           placeholder: input.placeholder,
+          multi: kind === "pick" && input.canSelectMany === true,
           prompt: input.prompt,
           value: input.value,
           password: input.password === true,

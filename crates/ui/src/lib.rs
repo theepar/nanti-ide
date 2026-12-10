@@ -1517,6 +1517,9 @@ impl Workbench {
                     return;
                 };
                 match key {
+                    "space" if p.is_multi() && (m.control || p.field.text().is_empty()) => {
+                        p.toggle_selected();
+                    }
                     "up" => p.move_selection(-1),
                     "down" | "tab" => p.move_selection(1),
                     "pageup" => p.move_selection(-8),
@@ -5269,6 +5272,11 @@ impl Workbench {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     if let Some(p) = this.model.palette.as_mut() {
                         p.select(i);
+                        if p.is_multi() {
+                            p.toggle_selected();
+                            cx.notify();
+                            return;
+                        }
                     }
                     this.accept_palette(window, cx);
                 }))
@@ -5278,6 +5286,16 @@ impl Workbench {
                         .items_center()
                         .gap_2()
                         .min_w_0()
+                        .children(p.is_multi().then(|| {
+                            div()
+                                .flex_none()
+                                .w(px(14.))
+                                .h(px(14.))
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(rgb(theme::TEXT_DIM()))
+                                .when(p.is_ticked(i), |d| d.bg(rgb(0x3794ff)))
+                        }))
                         .children(item.badge.map(|b| {
                             div()
                                 .flex_none()

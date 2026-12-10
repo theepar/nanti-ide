@@ -148,9 +148,10 @@ Opening a `png`, `jpg`, `jpeg`, `gif`, `webp` or `bmp` file shows the picture in
 
 ## Quick inputs and status bar items from extensions (2026-12-07)
 
-- `window.showQuickPick`, `window.showInputBox` (with `validateInput`), `createQuickPick` and `createInputBox` are drawn by the IDE in the palette box. Host to IDE: `quickInput.show` / `quickInput.hide`; IDE to host: `quickInput.resolve` with `{ selected: [index] }`, `{ value }` or null when dismissed. Not done: multi-select, `onDidChangeValue` while typing, item buttons, separators are dropped.
+- `window.showQuickPick`, `window.showInputBox` (with `validateInput`), `createQuickPick` and `createInputBox` are drawn by the IDE in the palette box. Host to IDE: `quickInput.show` / `quickInput.hide`; IDE to host: `quickInput.resolve` with `{ selected: [index] }`, `{ value }` or null when dismissed. Multi-select (`canPickMany`, `canSelectMany`, `picked`) shows a checkbox per row: Space (Ctrl+Space while a filter is typed) or a click ticks, Enter confirms with every ticked item. Not done: `onDidChangeValue` while typing, item buttons, separators are dropped.
 - Status bar items of extensions in the language host are shown (left or right, by priority) with `$(icon)` markers removed; a click runs the item's command through `commands.fire`, which answers at once so a command waiting on a quick pick does not block the host.
 - `showErrorMessage` / `showWarningMessage` / `showInformationMessage` from the language host go to the status bar message.
+- Commands an extension contributes run from the command palette in the language host through `commands.fire` (before, picking one only opened an empty Extension tab); extensions with a webview panel keep the panel route.
 - Fixture: `tests/fixtures/device-extension` (a "No Device" item that opens a device pick and an input box), checked live.
 
 ## Terminal profiles (2026-12-07)

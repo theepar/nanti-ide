@@ -161,6 +161,7 @@ pub struct QuickItem {
     pub label: String,
     pub description: Option<String>,
     pub detail: Option<String>,
+    pub picked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -172,6 +173,7 @@ pub struct QuickInput {
     pub prompt: Option<String>,
     pub value: String,
     pub error: Option<String>,
+    pub multi: bool,
     pub items: Vec<QuickItem>,
 }
 
@@ -185,6 +187,7 @@ fn quick_input(params: &Value) -> Option<QuickInput> {
         prompt: text("prompt"),
         value: text("value").unwrap_or_default(),
         error: text("error"),
+        multi: params["multi"].as_bool() == Some(true),
         items: params["items"]
             .as_array()
             .map(|a| {
@@ -194,6 +197,7 @@ fn quick_input(params: &Value) -> Option<QuickInput> {
                             label: i["label"].as_str()?.to_owned(),
                             description: i["description"].as_str().map(str::to_owned),
                             detail: i["detail"].as_str().map(str::to_owned),
+                            picked: i["picked"].as_bool() == Some(true),
                         })
                     })
                     .collect()
